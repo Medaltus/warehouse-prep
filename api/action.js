@@ -32,7 +32,7 @@ module.exports = async (req, res) => {
         const t = b.task || {};
         if (!t.sku || !(Number(t.units) > 0)) return res.status(400).json({ error: 'Missing task' });
         const lines = Array.isArray(t.lines) && t.lines.length > 1 ? JSON.stringify(t.lines.map(l => ({ sku: clean(l.sku, 30), name: clean(l.name), units: Number(l.units) || 0 }))) : '';
-        const id = `${clean(t.id, 60)}@${Date.now()}`;
+        const id = `${b.demo ? 'DEMO|' : ''}${clean(t.id, 60)}@${Date.now()}`;
         await appendRows(TR_SHEET_ID, 'prep_log', [[now, nyDay(), clean(b.who, 40), id, clean(t.sku, 30), clean(t.name), clean(t.type, 4),
           Number(t.units), Number(t.boxes) || 1, Number(t.per) || Number(t.units), clean(t.dims, 20), lines]], tk);
         // a pin is for one batch: drop it once that SKU's batch is done

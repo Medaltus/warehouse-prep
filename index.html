@@ -344,7 +344,7 @@ function render() {
     <form id="passForm"><input id="pass" type="password" autocomplete="current-password" style="width:100%;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><button class="btn go" style="width:100%;margin-top:12px">Open</button></form></div>`; return; }
   if (!S) { $('app').innerHTML = loadErr ? `<div class="card" style="padding:24px"><h2 style="margin:0 0 6px">Couldn't load</h2><p class="lead" style="margin:0">${esc(loadErr)}</p></div>` : '<p class="lead">Loading…</p>'; return; }
   if (!Object.keys(S.skus).length && v !== 'eod') { $('app').innerHTML = `<div class="card" style="padding:28px"><h1>Nothing to prep yet</h1><p class="lead" style="margin:0">Closed transfer requests from the VBC dashboard show up here${S.prepStart ? ` (counting from ${esc(S.prepStart)})` : ''}.</p></div>`; return; }
-  $('app').innerHTML = views[v]();
+  $('app').innerHTML = (S.demo ? '<div class="qa" style="margin-bottom:16px"><b>Demo mode:</b> using the sample transfer request in the "DEMO transfer request" tab. Delete that tab to switch to real transfer requests; demo boxes won\'t count.</div>' : '') + views[v]();
 }
 addEventListener('hashchange', render);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = b.dataset.v; });
@@ -402,7 +402,7 @@ document.addEventListener('click', e => {
     const t = findTask(b.dataset.id); if (!t) return;
     if (L.printed !== t.id) { toast('Print the labels for this batch first'); return; }
     L.printed = null; saveLocal();
-    act({ action: 'done', who: L.who, task: { id: t.id, sku: t.sku, name: t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name, type: t.type, units: t.units, boxes: t.boxes, per: t.per, dims: t.dims, lines: t.mixed && t.mixed.length > 1 ? t.mixed : null } },
+    act({ action: 'done', demo: !!S.demo, who: L.who, task: { id: t.id, sku: t.sku, name: t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name, type: t.type, units: t.units, boxes: t.boxes, per: t.per, dims: t.dims, lines: t.mixed && t.mixed.length > 1 ? t.mixed : null } },
       `Logged: ${t.boxes} × ${n(t.per)} · added to today's FBA upload list`);
   }
   if (a === 'copy' || a === 'csv') {
