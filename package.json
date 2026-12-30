@@ -1,0 +1,6 @@
+{
+  "name": "warehouse-prep",
+  "private": true,
+  "description": "Medaltus warehouse FBA prep stations (VBC / Dazzle Dry)",
+  "engines": { "node": ">=18" }
+}

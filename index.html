@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBA Prep · Medaltus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--navy:#001F60;--green:#24E9A3;--bg:light-dark(#F2F4F8,#0B1224);--card:light-dark(#fff,#121B33);--ink:light-dark(#0F2242,#E8EDF7);--sub:light-dark(#5B6B85,#9AA8C2);--line:light-dark(#D8DEEA,#26314D);--soft:light-dark(#EEF1F6,#1A2440);--mint:light-dark(#E9FCF4,#0E2E26);--red:light-dark(#B42318,#FF8A80);--redbg:light-dark(#FDE7E7,#3A1717);--amb:light-dark(#8A5A00,#F5C26B);--ambbg:light-dark(#FFF1D6,#332509);--blue:light-dark(#1D3F99,#9DB7FF);--bluebg:light-dark(#E3ECFF,#17264D)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;cursor:pointer;color:inherit}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--navy);color:#fff;display:flex;align-items:center;gap:14px;padding:12px 20px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:20px;letter-spacing:-.3px}.tag{background:var(--green);color:var(--navy);font-size:11px;font-weight:800;padding:3px 9px;border-radius:20px}
+nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav button{background:transparent;border:1px solid transparent;color:#C9D3EA;padding:9px 14px;border-radius:9px;font-size:14px;font-weight:600;min-height:44px}
+nav button[aria-current=true]{background:#fff;color:var(--navy)}
+.demo{font-size:12.5px;color:var(--sub);padding:8px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--card)}
+.demo button{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:6px 10px;font-size:12.5px}
+main{max-width:1280px;margin:0 auto;padding:22px 20px 60px}
+h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
+.lead{color:var(--sub);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px}
+.btn{border:0;border-radius:12px;padding:14px 18px;font-weight:700;font-size:17px;min-height:52px}
+.btn.go{background:var(--green);color:var(--navy)}.btn.ghost{background:var(--card);border:2px solid var(--navy);color:var(--ink)}
+:root[data-theme=dark] .btn.ghost{border-color:#9DB7FF}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;white-space:nowrap}
+.p-red{background:var(--redbg);color:var(--red)}.p-amb{background:var(--ambbg);color:var(--amb)}.p-grey{background:var(--soft);color:var(--sub)}.p-mint{background:var(--mint);color:light-dark(#0B6B4A,#7BF0C4)}.p-blue{background:var(--bluebg);color:var(--blue)}
+.bar{height:8px;background:var(--soft);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--green)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:20}
+#toast.on{opacity:1}
+</style>
+<header>
+  <span class="logo">medaltus</span><span class="tag">FBA PREP</span>
+  <nav id="nav">
+    <button data-v="station">Prep station</button>
+    <button data-v="queue">Ashley · queue</button>
+    <button data-v="progress">Progress</button>
+    <button data-v="eod">Del · end of day</button>
+  </nav>
+</header>
+<div class="demo">VBC · Dazzle Dry FBA prep · updates every minute <button id="reset">Refresh now</button></div>
+
+<main id="app"></main>
+<div id="toast" role="status"></div>
+
+<style>
+.who{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.who button{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:left;min-height:110px}
+.who button:hover{border-color:var(--navy)}
+.who b{display:block;font-size:20px;margin-bottom:6px}.who small{display:block;color:var(--sub);margin-top:8px;font-size:13px}
+.st{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:860px){.st{grid-template-columns:minmax(0,1fr)}}
+.task{border:2px solid var(--navy);padding:22px;display:flex;flex-direction:column;gap:16px}
+:root[data-theme=dark] .task{border-color:#9DB7FF}
+.task .sku{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--sub)}
+.task h2{font-size:30px;margin:2px 0 0;line-height:1.1}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.panel{border-radius:12px;padding:14px 16px}.panel small{font-size:12px;font-weight:700;letter-spacing:.6px;color:var(--sub)}
+.panel .big{font-size:32px;font-weight:800;line-height:1.15;margin-top:4px}.panel .mid{font-size:20px;font-weight:700}
+.qa{background:var(--ambbg);border-radius:10px;padding:10px 14px;font-size:15px}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.why{font-size:13.5px;color:var(--sub)}
+.after{padding:18px}.after h3{font-size:13px;letter-spacing:.6px;color:var(--sub);margin:0 0 6px}
+.after li{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.after ul{list-style:none;margin:0;padding:0}.after .r{text-align:right;white-space:nowrap;font-weight:700;font-size:14px}
+.after .n{font-size:15px;font-weight:600}.after .s{font-size:12px;color:var(--sub)}
+.sentnote{background:var(--bluebg);color:var(--blue);border-radius:10px;padding:10px 14px;font-size:14.5px}
+</style>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,10,30,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal.on{display:flex}
+.mbox{background:var(--card);border-radius:16px;max-width:720px;width:100%;padding:22px;max-height:92vh;overflow:auto}
+.mbox h3{margin:0 0 4px;font-size:22px}
+.labels{display:flex;gap:18px;flex-wrap:wrap;margin:16px 0}
+.lab{width:2in;height:1in;background:#fff;color:#000;border:1px dashed #9AA8C2;border-radius:4px;padding:4px 6px;font-family:Arial,sans-serif;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.lab .t{font-size:8px;line-height:1.1}.lab .q{font-size:15px;font-weight:700}.lab svg{width:100%;height:30px}
+.lab .c{font-size:7.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbl{font-size:12px;color:var(--sub);margin-top:6px}
+</style>
+<div class="modal" id="labModal" role="dialog" aria-modal="true" aria-labelledby="labTitle"><div class="mbox" id="labBox"></div></div>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:14px}
+@media(max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:16px 18px}.kpi small{font-size:12px;font-weight:700;letter-spacing:.5px;color:var(--sub)}.kpi b{display:block;font-size:28px;line-height:1.2}
+.kpi.dark{background:var(--navy);color:#fff;border-color:var(--navy)}.kpi.dark small{color:#9FB2DA}.kpi.dark b{color:var(--green)}
+.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+@media(max-width:860px){.days{grid-template-columns:minmax(0,1fr)}}
+.day{padding:14px 18px;font-size:14px}.day.now{border:2px solid var(--navy)}
+:root[data-theme=dark] .day.now{border-color:#9DB7FF}
+.day header{background:none;color:inherit;padding:0 0 6px;display:flex;justify-content:space-between}
+.day .cap{font-size:12px;color:var(--sub)}
+.day .row{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+.caps{display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:13.5px;color:var(--sub);margin:0 0 14px}
+.caps input{width:86px;font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;letter-spacing:.5px;color:var(--sub);padding:12px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.pin td{background:light-dark(#F4F7FF,#141F3D)}tr.hold td{opacity:.6}
+.ctl{display:flex;gap:6px;align-items:center}
+.ctl button{border:1px solid var(--line);background:var(--card);border-radius:8px;min-width:40px;min-height:40px;font-weight:700;font-size:13px;padding:0 10px}
+.ctl button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.ctl button.hold{background:var(--ambbg);color:var(--amb);border-color:transparent}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--sub)}
+.filters{display:flex;gap:6px;margin-left:auto}.filters button{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:8px 12px;font-size:13.5px;font-weight:600;min-height:40px}
+.filters button[aria-pressed=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
+.foot{font-size:12.5px;color:var(--sub);margin-top:10px}
+</style>
+
+<style>
+.pgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:860px){.pgrid{grid-template-columns:minmax(0,1fr)}}
+.prow{display:grid;grid-template-columns:110px 90px minmax(0,1fr) 110px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tline{padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tline .bar{margin-top:6px;height:10px}
+.copy{border:0;background:var(--green);color:var(--navy);font-weight:700;border-radius:10px;padding:10px 16px;min-height:44px}
+</style>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<script>
+{
+// ---------- live data (from /api/state) ----------
+const TYPE = { mk: 'Mini Kits', lq: 'Lacquers', sys: 'System Items' };
+const UNIT = { mk: 'boxes', lq: 'units', sys: 'boxes' };
+const LKEY = 'fbaPrep.local.v1';
+let L = { who: null, printed: null, filter: 'all', pass: '' };
+try { L = { ...L, ...JSON.parse(localStorage.getItem(LKEY) || '{}') }; } catch (e) {}
+const saveLocal = () => { try { localStorage.setItem(LKEY, JSON.stringify(L)); } catch (e) {} };
+let S = null, loadErr = '', busy = false;
+const fnsku = s => (S && S.skus[s] && S.skus[s].fnsku) || '';
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-passcode': L.pass, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { L.pass = ''; saveLocal(); throw new Error('passcode'); }
+  if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+  return j;
+}
+async function load() {
+  try {
+    const d = await api('/api/state');
+    S = { ...d, skus: Object.fromEntries(d.skus.map(s => [s.sku, s])), STAFF: d.staff,
+      log: d.log.map(l => ({ ...l, mixed: l.lines && l.lines.length > 1 ? l.lines : null, time: new Date(l.logged_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) })) };
+    loadErr = '';
+  } catch (e) { if (e.message !== 'passcode') loadErr = e.message; }
+  render();
+}
+async function act(body, okMsg) {
+  if (busy) return; busy = true; document.body.style.cursor = 'progress';
+  try { const j = await api('/api/action', { ...body, by: L.who || 'office' }); if (okMsg) toast(okMsg); await load(); return j; }
+  catch (e) { toast(e.message === 'passcode' ? 'Passcode needed' : 'Could not save: ' + e.message); render(); }
+  finally { busy = false; document.body.style.cursor = ''; }
+}
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n = v => Number(v).toLocaleString('en-US');
+const todayKey = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); };
+
+// ---------- box rules ----------
+const sysRule = name => /base coat|top coat/i.test(name) ? { per: 240, dims: '16 x 12 x 12' } : /revive/i.test(name) ? { per: 150, dims: '16 x 12 x 12' } : { per: 96, dims: '16 x 12 x 12' };
+const mkDims = () => (S && S.mkDims) || '16 x 12 x 12';
+
+// Cut the next batch for one SKU. "Good enough" = top Amazon up to ~7 days, a few boxes at a time.
+function cut(s, days) {
+  if (s.type === 'mk') {
+    const want = Math.max(48, Math.ceil((s.vel * 7 - (s.avail + s.inbound)) / 48) * 48);
+    const units = Math.min(want, s.left, 5 * 48) - (Math.min(want, s.left, 5 * 48) % 48) || Math.min(s.left, 48);
+    return { units, boxes: Math.max(1, Math.round(units / 48)), per: 48, dims: mkDims() };
+  }
+  if (s.type === 'sys') { const r = sysRule(s.name); const want = Math.max(r.per, Math.ceil(s.vel * 7 / r.per) * r.per);
+    const units = Math.min(want, s.left, 4 * r.per); const boxes = Math.max(1, Math.floor(units / r.per));
+    return { units: Math.min(s.left, boxes * r.per), boxes, per: r.per, dims: r.dims }; }
+  if (s.left >= 960) return { units: 960, boxes: 5, per: 192, dims: '16 x 12 x 12', set: true };
+  if (s.left >= 288) return { units: 288, boxes: 1, per: 288, dims: '16 x 16 x 12' };
+  if (s.left >= 192) return { units: 192, boxes: 1, per: 192, dims: '16 x 12 x 12' };
+  return { units: s.left, boxes: 1, per: s.left, dims: '16 x 12 x 12', small: true };
+}
+const daysOf = s => s.vel > 0 ? (s.avail + s.inbound) / s.vel : 999;
+const oosOf = s => s.avail === 0 && s.inbound === 0;
+
+// Simulate the whole remaining plan: always prep the most urgent SKU next, then it drops back.
+function plan() {
+  const sim = Object.fromEntries(Object.values(S.skus).map(s => [s.sku, { ...s }]));
+  const pinsLeft = new Set(S.pins.filter(p => !S.holds.includes(p)));
+  const tasks = [];
+  for (let guard = 0; guard < 500; guard++) {
+    const live = Object.values(sim).filter(s => s.left > 0 && !S.holds.includes(s.sku));
+    if (!live.length) break;
+    live.sort((a, b) => (pinsLeft.has(b.sku) - pinsLeft.has(a.sku)) || (S.pins.indexOf(a.sku) - S.pins.indexOf(b.sku)) * (pinsLeft.has(a.sku) && pinsLeft.has(b.sku))
+      || (oosOf(b) - oosOf(a)) || (daysOf(a) + (S.adj[a.sku] || 0)) - (daysOf(b) + (S.adj[b.sku] || 0)) || a.sku.localeCompare(b.sku));
+    const s = live[0]; const d = daysOf(s), oos = oosOf(s); const c = cut(s, d);
+    // small lacquer remainders ride together in one mixed box (up to 288)
+    if (c.small) {
+      const mates = live.filter(x => x !== s && x.type === 'lq' && x.left < 192);
+      const lines = [{ sku: s.sku, name: s.name, units: s.left }]; let tot = s.left;
+      for (const m of mates) if (tot + m.left <= 288) { lines.push({ sku: m.sku, name: m.name, units: m.left }); tot += m.left; }
+      lines.forEach(l => { sim[l.sku].inbound += l.units; sim[l.sku].left -= l.units; });
+      tasks.push({ id: 'mix-' + lines.map(l => l.sku).join('-'), sku: s.sku, name: s.name, type: 'lq', units: tot, boxes: 1, per: tot, dims: tot <= 192 ? '16 x 12 x 12' : '16 x 16 x 12', mixed: lines, days: d, oos, pinned: pinsLeft.has(s.sku) });
+    } else {
+      tasks.push({ id: s.sku + '-' + guard, sku: s.sku, name: s.name, type: s.type, ...c, days: d, oos, pinned: pinsLeft.has(s.sku) });
+      s.inbound += c.units; s.left -= c.units;
+    }
+    pinsLeft.delete(s.sku);
+  }
+  // slot into days by capacity (today's capacity minus what's already done today)
+  const done = { mk: 0, lq: 0, sys: 0 };
+  S.log.filter(l => l.day === todayKey()).forEach(l => { done[l.type] += l.type === 'lq' ? l.units : l.boxes; });
+  const used = [{ ...done }];
+  tasks.forEach(t => { const amt = t.type === 'lq' ? t.units : t.boxes; let d = 0;
+    for (;; d++) { used[d] = used[d] || { mk: 0, lq: 0, sys: 0 }; if (used[d][t.type] + amt <= S.cap[t.type] || used[d][t.type] === 0) break; }
+    used[d][t.type] += amt; t.day = d; });
+  return tasks;
+}
+
+const dayName = d => { if (d === 0) return 'Today'; if (d === 1) return 'Tomorrow'; const x = new Date(); x.setDate(x.getDate() + d);
+  return x.toLocaleDateString('en-US', { weekday: 'short' }); };
+const dayFull = d => { const x = new Date(); x.setDate(x.getDate() + d); return x.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); };
+const dl = d => { const r = Math.round(d); return r + (r === 1 ? ' day' : ' days'); };
+const flagOf = t => t.oos ? ['Out of stock', 'p-red'] : t.days < 4 ? [`${dl(t.days)} left`, 'p-red'] : t.days < 15 ? [`${dl(t.days)} left`, 'p-amb'] : [`${dl(t.days)} left`, 'p-grey'];
+const batchTxt = t => t.set ? '5 × 192 set' : t.mixed && t.mixed.length > 1 ? `Mixed box (${n(t.units)})` : `${t.boxes} box${t.boxes > 1 ? 'es' : ''} of ${t.per}`;
+const whyOf = t => t.pinned ? 'pinned by Ashley' : t.oos ? 'out of stock on Amazon, nothing inbound' : `${dl(t.days)} left on Amazon (incl. inbound)`;
+
+// ---------- views ----------
+const views = {
+  station() {
+    if (!L.who || !S.STAFF.some(p => p.name === L.who)) return `<h1>Who's prepping?</h1><p class="lead">Tap your name. Your FBA assignment comes from today's warehouse schedule.</p>
+      <div class="who">${S.STAFF.map(p => `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span><small>${esc(p.note)}</small></button>`).join('')}</div>`;
+    const me = S.STAFF.find(p => p.name === L.who); const mine = plan().filter(t => t.type === me.type);
+    const doneToday = S.log.filter(l => l.day === todayKey() && l.who === me.name);
+    const boxesToday = doneToday.reduce((a, l) => a + l.boxes, 0), unitsToday = doneToday.reduce((a, l) => a + l.units, 0);
+    const top = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <h1>Next up for you</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)} · ${TYPE[me.type]} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px">Undo last box</button> ` : ''}<button class="linkbtn" data-act="switch" style="border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px">Switch person</button></span></div>`;
+    if (!mine.length) return top + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">All caught up</h2><p class="lead" style="margin:0">Nothing left on closed transfer requests for ${TYPE[me.type]}. Check with Ashley.</p></div>`;
+    const t = mine[0], [fl, fc] = flagOf(t), printed = L.printed === t.id;
+    const lines = t.mixed && t.mixed.length > 1 ? `<div class="qa" style="background:var(--soft)"><b>Mixed box:</b> ${t.mixed.map(l => `${esc(l.name)} × ${n(l.units)}`).join(' · ')}</div>` : '';
+    return top + `<div class="st"><div class="card task">
+      <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="sku">${esc(t.sku)}</div><h2>${esc(t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name)}</h2></div><span class="pill ${fc}" style="align-self:flex-start">${fl}</span></div>
+      <div class="two">
+        <div class="panel" style="background:var(--mint)"><small>PREP NOW</small><div class="big">${n(t.units)} units</div><div style="font-size:15px">${t.set ? '5 identical boxes · send all 5 together' : batchTxt(t)}</div></div>
+        <div class="panel" style="background:var(--soft)"><small>BOXES</small><div class="big">${t.boxes} box${t.boxes > 1 ? 'es' : ''}</div><div class="mid">${t.dims}</div><div style="font-size:14px">${n(t.per)} units in each box</div></div>
+      </div>
+      ${lines}
+      <div class="qa"><b>QA before closing:</b> count ${n(t.per)} bagged + labeled units per box${t.boxes > 1 ? ` (${t.boxes} boxes)` : ''}. No partial boxes.</div>
+      ${printed ? `<div class="sentnote">Labels ready: <b>${t.boxes} box label${t.boxes > 1 ? 's' : ''} + ${n(t.units)} FNSKU stickers</b>. Prep, close the box${t.boxes > 1 ? 'es' : ''}, then tap Mark box done.</div>` : ''}
+      <div class="acts"><button class="btn ghost" data-act="print" data-id="${esc(t.id)}">${printed ? 'Labels printed ✓ (reprint)' : 'Print labels'}</button><button class="btn go" data-act="done" data-id="${esc(t.id)}">Mark box${t.boxes > 1 ? 'es' : ''} done ✓</button></div>
+      <div class="why">Why first: ${whyOf(t)}</div></div>
+      <div class="card after"><h3>AFTER THIS · ${TYPE[me.type].toUpperCase()}</h3><ul>${mine.slice(1, 7).map(x => { const [f, c] = flagOf(x);
+        return `<li><div><div class="n">${esc(x.mixed && x.mixed.length > 1 ? 'Mixed lacquer box' : x.name)}</div><div class="s">${esc(x.sku)} · ${n(x.units)} units · ${dayName(x.day)}</div></div><div class="r">${batchTxt(x)}<div><span class="pill ${c}" style="font-size:11px;margin-top:3px">${f}</span></div></div></li>`; }).join('') || '<li><span class="s">Nothing else queued.</span></li>'}</ul>
+      <p class="s" style="font-size:12.5px;color:var(--sub);margin:12px 0 0">The order updates as boxes are marked done, new transfers land or Ashley moves things.</p></div></div>`;
+  },
+
+  queue() {
+    const tasks = plan(); const skus = Object.values(S.skus);
+    const first = {}; tasks.forEach(t => { (t.mixed || [{ sku: t.sku }]).forEach(l => { if (!first[l.sku]) first[l.sku] = t; }); });
+    const total = skus.reduce((a, s) => a + s.qty, 0), left = skus.reduce((a, s) => a + s.left, 0);
+    const pct = total ? Math.round((total - left) / total * 100) : 0;
+    const oosN = skus.filter(s => s.left > 0 && oosOf(s)).length;
+    const byDay = [0, 1, 2].map(d => { const ts = tasks.filter(t => t.day === d); const sum = (ty, f) => ts.filter(t => t.type === ty).reduce((a, t) => a + f(t), 0);
+      return { mk: sum('mk', t => t.boxes), lq: sum('lq', t => t.units), sys: sum('sys', t => t.boxes), skus: new Set(ts.map(t => t.sku)).size }; });
+    const doneT = { mk: 0, lq: 0, sys: 0 }; S.log.filter(l => l.day === todayKey()).forEach(l => { doneT[l.type] += l.type === 'lq' ? l.units : l.boxes; });
+    const rank = s => { const t = first[s.sku]; return S.holds.includes(s.sku) ? 1e6 : t ? tasks.indexOf(t) : 9e5; };
+    const rows = skus.filter(s => L.filter === 'all' || s.type === L.filter).sort((a, b) => rank(a) - rank(b));
+    const slot = s => S.holds.includes(s.sku) ? ['On hold', 'p-amb'] : s.left === 0 ? ['Done', 'p-grey'] : first[s.sku] ? [dayName(first[s.sku].day), first[s.sku].day === 0 ? 'p-mint' : first[s.sku].day === 1 ? 'p-blue' : 'p-grey'] : ['—', 'p-grey'];
+    return `<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div><h1>Prep queue</h1><p class="lead">What's done, what's left and the order the team sees. Move a SKU up, pin it to the top or put it on hold.</p></div>
+      <div class="filters">${['all', 'mk', 'lq', 'sys'].map(f => `<button data-filter="${f}" aria-pressed="${L.filter === f}">${f === 'all' ? 'All' : TYPE[f]}</button>`).join('')}</div></div>
+      <div class="kpis">
+        <div class="card kpi dark"><small>STILL TO PREP</small><b>${n(left)} units</b><span style="font-size:13px;color:#C9D3EA">${skus.filter(s => s.left > 0).length} SKUs · ${new Set(skus.map(s => s.tr)).size} transfer requests</span></div>
+        <div class="card kpi"><small>DONE (OPEN TRANSFERS)</small><b>${pct}%</b><span style="font-size:13px;color:var(--sub)">${n(total - left)} units prepped</span><div class="bar" style="margin-top:8px;height:10px"><i style="width:${pct}%"></i></div></div>
+        <div class="card kpi"><small>OOS · NOTHING INBOUND</small><b style="color:var(--red)">${oosN} SKUs</b><span style="font-size:13px;color:var(--sub)">auto-ranked to the top</span></div>
+        <div class="card kpi"><small>YOUR OVERRIDES</small><b>${S.pins.length} pinned · ${S.holds.length} on hold</b><button data-act="clear" style="border:0;background:none;color:var(--blue);padding:0;font-size:13px;text-decoration:underline">Clear all · back to auto order</button></div>
+      </div>
+      <div class="caps">Daily capacity: <label>Mini kits <input id="cap-mk" type="number" min="1" value="${S.cap.mk}"> boxes</label><label>Lacquers <input id="cap-lq" type="number" min="1" step="48" value="${S.cap.lq}"> units</label><label>System <input id="cap-sys" type="number" min="1" value="${S.cap.sys}"> boxes</label><span>(Mondays are lighter: lower these that morning.)</span><label>Counting transfers closed since <input id="set-start" type="date" style="width:auto" value="${esc(S.prepStart || '')}"></label></div>
+      <div class="days">${byDay.map((d, i) => `<div class="card day ${i === 0 ? 'now' : ''}"><header><b>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : ''} ${i < 2 ? '· ' : ''}${dayFull(i)}</b><span class="cap">${d.skus} SKUs</span></header>
+        <div class="row"><span>Mini kits</span><b>${i === 0 ? `${doneT.mk} done + ` : ''}${d.mk} boxes</b></div>
+        <div class="row"><span>Lacquers</span><b>${i === 0 ? `${n(doneT.lq)} done + ` : ''}${n(d.lq)} units</b></div>
+        <div class="row"><span>System items</span><b>${i === 0 ? `${doneT.sys} done + ` : ''}${d.sys} boxes</b></div></div>`).join('')}</div>
+      <div class="card scroll"><table><thead><tr><th>#</th><th>SKU</th><th>Type</th><th>Amazon days left</th><th>Prepped / total</th><th>Next batch</th><th>Slotted</th><th>Priority</th></tr></thead><tbody>
+      ${rows.map((s, i) => { const t = first[s.sku], held = S.holds.includes(s.sku), pinned = S.pins.includes(s.sku); const [sl, sc] = slot(s); const d = daysOf(s);
+        const p = s.qty ? Math.round((s.qty - s.left) / s.qty * 100) : 0;
+        return `<tr class="${pinned ? 'pin' : ''} ${held ? 'hold' : ''}"><td>${held ? '—' : i + 1}</td><td><b style="font-size:14px">${esc(s.name)}</b><div class="mono">${esc(s.sku)} · ${esc(s.tr)}</div></td><td>${TYPE[s.type]}</td>
+          <td style="font-weight:700;color:${oosOf(s) ? 'var(--red)' : d < 15 ? 'var(--amb)' : 'inherit'}">${oosOf(s) ? 'OOS · 0 inbound' : Math.round(d) + (Math.round(d) === 1 ? ' day' : ' days')}</td>
+          <td style="min-width:150px"><div class="bar"><i style="width:${p}%"></i></div><span class="mono">${n(s.qty - s.left)} / ${n(s.qty)}</span></td>
+          <td>${s.left === 0 ? 'Done' : held ? 'On hold' : t ? batchTxt(t) : '—'}</td><td><span class="pill ${sc}">${sl}</span></td>
+          <td><div class="ctl"><button data-up="${esc(s.sku)}" aria-label="Move up">▲</button><button data-down="${esc(s.sku)}" aria-label="Move down">▼</button>
+            <button data-pin="${esc(s.sku)}" class="${pinned ? 'on' : ''}">${pinned ? 'Pinned' : 'Pin to top'}</button><button data-hold="${esc(s.sku)}" class="${held ? 'hold' : ''}">${held ? 'Release' : 'Hold'}</button></div></td></tr>`; }).join('')}
+      </tbody></table></div>
+      <p class="foot">Auto order: out of stock with nothing inbound first, then fewest Amazon days left (incl. inbound). Each SKU gets a few days of stock at a time, then drops back so others get some too. Pinned SKUs go above auto order for their next batch; held SKUs leave the team's list until released.</p>`;
+  },
+
+  progress() {
+    const today = S.log.filter(l => l.day === todayKey());
+    const people = S.STAFF.map(p => { const mine = today.filter(l => l.who === p.name); const val = p.type === 'lq' ? mine.reduce((a, l) => a + l.units, 0) : mine.reduce((a, l) => a + l.boxes, 0);
+      return { ...p, val, tgt: S.target[p.type] || 0, unit: UNIT[p.type] }; });
+    const trs = [...new Set(Object.values(S.skus).map(s => s.tr))].map(tr => { const ss = Object.values(S.skus).filter(s => s.tr === tr);
+      const tot = ss.reduce((a, s) => a + s.qty, 0), dn = ss.reduce((a, s) => a + s.qty - s.left, 0); return { tr, tot, dn, skus: ss.length, open: ss.filter(s => s.left > 0).length }; });
+    return `<h1>Progress</h1><p class="lead">Output per person today against the daily target, and how far each transfer request has gotten.</p>
+      <div class="pgrid"><div class="card" style="padding:18px"><h3 style="margin:0 0 6px;font-size:16px">Today by person</h3>
+        ${people.map(p => { const pc = p.tgt ? Math.min(100, Math.round(p.val / p.tgt * 100)) : 0; return `<div class="prow"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span>
+          <div class="bar" style="height:10px"><i style="width:${pc}%"></i></div><span style="text-align:right;font-weight:700">${n(p.val)} / ${n(p.tgt)} <span style="font-weight:400;color:var(--sub);font-size:12px">${p.unit}</span></span></div>`; }).join('')}
+        <p class="foot">Targets: mini kits 5 boxes every 2 hours (20 a day each), lacquers about 800 units a day each. Targets are set in the prep_settings tab.</p></div>
+      <div class="card" style="padding:18px"><h3 style="margin:0 0 6px;font-size:16px">Transfer requests</h3>
+        ${trs.map(t => { const pc = t.tot ? Math.round(t.dn / t.tot * 100) : 0; return `<div class="tline"><div style="display:flex;justify-content:space-between"><b>${esc(t.tr)}</b><b>${pc}%</b></div>
+          <div style="color:var(--sub);font-size:13px">${n(t.dn)} of ${n(t.tot)} units · ${t.open} of ${t.skus} SKUs still open</div><div class="bar"><i style="width:${pc}%"></i></div></div>`; }).join('')}
+        <h3 style="margin:18px 0 6px;font-size:16px">Latest boxes</h3>
+        ${S.log.slice(-6).reverse().map(l => `<div class="tline" style="padding:8px 0"><b>${esc(l.who)}</b> · ${esc(l.name)} · ${l.boxes} × ${n(l.per)} <span style="color:var(--sub);font-size:12.5px">· ${esc(l.time)}</span></div>`).join('') || '<p class="foot">No boxes marked done yet.</p>'}</div></div>`;
+  },
+
+  eod() {
+    const rows = []; let box = 0;
+    S.log.filter(l => l.day === todayKey()).forEach(l => (l.mixed || [{ sku: l.sku, name: l.name, units: l.per }]).length > 1
+      ? rows.push({ box: ++box, sku: l.mixed.map(m => m.sku).join(' + '), fn: l.mixed.map(m => fnsku(m.sku)).join(' + '), name: 'Mixed: ' + l.mixed.map(m => `${m.name} × ${m.units}`).join(', '), per: l.units, boxes: 1, dims: l.dims, who: l.who })
+      : rows.push({ box: (box += l.boxes) - l.boxes + 1, last: box, sku: l.sku, fn: fnsku(l.sku) || "missing", name: l.name, per: l.per, boxes: l.boxes, dims: l.dims, who: l.who }));
+    const units = rows.reduce((a, r) => a + r.per * r.boxes, 0);
+    return `<h1>Today's finished boxes</h1><p class="lead">Fills in each time a box is marked done. At the end of the day Del copies this into Amazon's inbound upload file and prints the FBA box labels in one batch.</p>
+      <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="card kpi dark"><small>BOXES</small><b>${box}</b></div><div class="card kpi"><small>UNITS</small><b>${n(units)}</b></div><div class="card kpi"><small>SKUS</small><b>${new Set(rows.map(r => r.sku)).size}</b></div></div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="copy" data-act="copy">Copy for the upload file</button>&nbsp;<button class="copy" data-act="csv" style="background:var(--card);border:1px solid var(--line);color:var(--ink)">Download CSV</button></div>
+      <div class="card scroll"><table><thead><tr><th>Box #</th><th>SKU</th><th>FNSKU</th><th>Product</th><th>Units / box</th><th>Boxes</th><th>Box size</th><th>Weight</th><th>Prepped by</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${r.last && r.last !== r.box ? `${r.box}–${r.last}` : r.box}</td><td class="mono">${esc(r.sku)}</td><td class="mono">${esc(r.fn)}</td><td>${esc(r.name)}</td><td>${n(r.per)}</td><td>${r.boxes}</td><td>${r.dims}</td><td style="color:var(--sub)">to add</td><td>${esc(r.who)}</td></tr>`).join('') || '<tr><td colspan="9" style="color:var(--sub);padding:20px">No boxes marked done today yet. Mark a box done on the prep station and it shows up here.</td></tr>'}
+      </tbody></table></div>
+      <p class="foot">Column layout will be matched to Amazon's upload template once Ashley shares it; box weights fill in from the standard weights per box size.</p>`;
+  },
+};
+
+// ---------- render + routing ----------
+const VIEWS = ['station', 'queue', 'progress', 'eod'];
+const cur = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'station';
+function render() {
+  const v = cur();
+  document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v));
+  if (!L.pass) { $('app').innerHTML = `<div class="card" style="max-width:420px;margin:40px auto;padding:26px"><h1 style="font-size:26px">Enter the station passcode</h1><p class="lead">Asked once on each iPad or computer.</p>
+    <form id="passForm"><input id="pass" type="password" autocomplete="current-password" style="width:100%;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><button class="btn go" style="width:100%;margin-top:12px">Open</button></form></div>`; return; }
+  if (!S) { $('app').innerHTML = loadErr ? `<div class="card" style="padding:24px"><h2 style="margin:0 0 6px">Couldn't load</h2><p class="lead" style="margin:0">${esc(loadErr)}</p></div>` : '<p class="lead">Loading…</p>'; return; }
+  if (!Object.keys(S.skus).length && v !== 'eod') { $('app').innerHTML = `<div class="card" style="padding:28px"><h1>Nothing to prep yet</h1><p class="lead" style="margin:0">Closed transfer requests from the VBC dashboard show up here${S.prepStart ? ` (counting from ${esc(S.prepStart)})` : ''}.</p></div>`; return; }
+  $('app').innerHTML = views[v]();
+}
+addEventListener('hashchange', render);
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = b.dataset.v; });
+$('reset').addEventListener('click', () => { load(); toast('Refreshed'); });
+
+function findTask(id) { return plan().find(t => t.id === id); }
+let labelTask = null;
+function showLabels(t) {
+  labelTask = t; const lines = t.mixed || [{ sku: t.sku, name: t.name, units: t.per }];
+  const missing = lines.filter(l => !fnsku(l.sku)).map(l => l.sku);
+  $('labBox').innerHTML = `<h3 id="labTitle">Print labels</h3><p style="color:var(--sub);margin:0">For the Zebra ZP 450 (2 x 1 in): <b>${t.mixed ? lines.length : t.boxes} box label${(t.mixed ? lines.length : t.boxes) > 1 ? 's' : ''} + ${n(t.units)} FNSKU stickers</b>. Pick the ZP 450 in the print window.</p>
+    ${missing.length ? `<p class="qa" style="margin-top:10px"><b>No FNSKU on file for ${esc(missing.join(', '))}.</b> Check the listing before printing.</p>` : ''}
+    <div class="labels">${lines.map((l, i) => `<div><div class="lab"><div class="t">${esc(l.sku)}</div><div class="t" style="font-weight:700">${esc(l.name)}</div><div class="q">QTY ${n(t.mixed ? l.units : t.per)}</div><div class="t">${t.dims}</div></div><div class="lbl">Box label × ${t.mixed ? 1 : t.boxes}</div></div>
+      <div><div class="lab"><svg id="bc${i}"></svg><div class="c">${esc(fnsku(l.sku))}</div><div class="c">${esc(l.name)}</div><div class="c">New</div></div><div class="lbl">FNSKU sticker × ${n(t.mixed ? l.units : t.units)}</div></div>`).join('')}</div>
+    <div class="acts"><button class="btn ghost" data-act="close">Cancel</button><button class="btn go" data-act="sent" data-id="${esc(t.id)}" ${missing.length === lines.length ? 'disabled' : ''}>Print</button></div>`;
+  $('labModal').classList.add('on');
+  lines.forEach((l, i) => { try { if (fnsku(l.sku)) JsBarcode('#bc' + i, fnsku(l.sku), { format: 'CODE128', displayValue: false, margin: 0, height: 30, width: 1.2 }); } catch (e) {} });
+}
+function printLabels(t) {
+  // Real labels: one 2x1 in page per sticker, in the order staff use them (box labels, then unit stickers).
+  const lines = t.mixed || [{ sku: t.sku, name: t.name, units: t.units, per: t.per }];
+  const pages = [];
+  lines.forEach(l => { const boxCount = t.mixed ? 1 : t.boxes, perBox = t.mixed ? l.units : t.per;
+    for (let i = 0; i < boxCount; i++) pages.push(`<div class="p box"><div class="t">${esc(l.sku)}</div><div class="t b">${esc(l.name)}</div><div class="q">QTY ${n(perBox)}</div><div class="t">${esc(t.dims)}${boxCount > 1 ? ` · box ${i + 1} of ${boxCount}` : ''}</div></div>`); });
+  lines.forEach(l => { const f = fnsku(l.sku); if (!f) return; const count = t.mixed ? l.units : t.units;
+    for (let i = 0; i < count; i++) pages.push(`<div class="p"><svg class="bc" data-v="${esc(f)}"></svg><div class="c">${esc(f)}</div><div class="c">${esc(l.name)}</div><div class="c">New</div></div>`); });
+  const w = window.open('', '_blank');
+  if (!w) { toast('Allow pop-ups for this site to print labels'); return false; }
+  w.document.write(`<!DOCTYPE html><html><head><title>Labels ${esc(t.sku)}</title><style>@page{size:2in 1in;margin:0}body{margin:0;font-family:Arial,sans-serif}
+    .p{width:2in;height:1in;padding:.06in .1in;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;page-break-after:always;overflow:hidden}
+    .t{font-size:8pt;line-height:1.15}.b{font-weight:700}.q{font-size:15pt;font-weight:700}.c{font-size:7pt;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bc{width:100%;height:.42in}
+    </style><script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"><\/script></head><body>${pages.join('')}
+    <script>document.querySelectorAll('.bc').forEach(s=>JsBarcode(s,s.dataset.v,{format:'CODE128',displayValue:false,margin:0,height:40,width:1.4}));setTimeout(()=>window.print(),300);<\/script></body></html>`);
+  w.document.close();
+  return true;
+}
+
+document.addEventListener('submit', e => { if (e.target.id === 'passForm') { e.preventDefault(); L.pass = $('pass').value.trim(); saveLocal(); S = null; render(); load(); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.who) { L.who = b.dataset.who; L.printed = null; saveLocal(); render(); return; }
+  if (b.dataset.filter) { L.filter = b.dataset.filter; saveLocal(); render(); return; }
+  if (b.dataset.up) return act({ action: 'move', sku: b.dataset.up, delta: -6 });
+  if (b.dataset.down) return act({ action: 'move', sku: b.dataset.down, delta: 6 });
+  if (b.dataset.pin) return act({ action: 'pin', sku: b.dataset.pin, on: !S.pins.includes(b.dataset.pin.toUpperCase()) });
+  if (b.dataset.hold) return act({ action: 'hold', sku: b.dataset.hold, on: !S.holds.includes(b.dataset.hold.toUpperCase()) });
+  const a = b.dataset.act;
+  if (a === 'switch') { L.who = null; saveLocal(); render(); }
+  if (a === 'clear') act({ action: 'clear' }, 'Back to auto order');
+  if (a === 'print') { const t = findTask(b.dataset.id); if (t) showLabels(t); }
+  if (a === 'close') $('labModal').classList.remove('on');
+  if (a === 'sent' && labelTask) { if (printLabels(labelTask)) { L.printed = labelTask.id; saveLocal(); } $('labModal').classList.remove('on'); render(); }
+  if (a === 'undo') act({ action: 'undo', task_id: b.dataset.id }, 'Last box removed');
+  if (a === 'done') {
+    const t = findTask(b.dataset.id); if (!t) return;
+    if (L.printed !== t.id) { toast('Print the labels for this batch first'); return; }
+    L.printed = null; saveLocal();
+    act({ action: 'done', who: L.who, task: { id: t.id, sku: t.sku, name: t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name, type: t.type, units: t.units, boxes: t.boxes, per: t.per, dims: t.dims, lines: t.mixed && t.mixed.length > 1 ? t.mixed : null } },
+      `Logged: ${t.boxes} × ${n(t.per)} · added to today's FBA upload list`);
+  }
+  if (a === 'copy' || a === 'csv') {
+    const rows = S.log.filter(l => l.day === todayKey()).map(l => [l.sku, fnsku(l.sku), l.name, l.per, l.boxes, l.dims, l.who]);
+    const head = ['SKU', 'FNSKU', 'Product', 'Units per box', 'Boxes', 'Box size', 'Prepped by'];
+    if (a === 'copy') navigator.clipboard.writeText([head, ...rows].map(r => r.join('\t')).join('\n')).then(() => toast('Copied, paste into the upload file'), () => toast('Copy was blocked by the browser'));
+    else { const csv = [head, ...rows].map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+      const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); el.download = `FBA boxes ${todayKey()}.csv`; el.click(); }
+  }
+});
+document.addEventListener('change', e => {
+  const m = /^cap-(mk|lq|sys)$/.exec(e.target.id || '');
+  if (m) act({ action: 'settings', values: { ['cap_' + m[1]]: String(Math.max(1, Number(e.target.value) || 1)) } }, 'Capacity saved');
+  if (e.target.id === 'set-start') act({ action: 'settings', values: { prep_start: e.target.value } }, 'Saved');
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('labModal').classList.remove('on'); });
+$('labModal').addEventListener('click', e => { if (e.target.id === 'labModal') $('labModal').classList.remove('on'); });
+
+render(); if (L.pass) load();
+setInterval(() => { if (L.pass && !busy && !$('labModal').classList.contains('on') && !document.hidden && !(document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName))) load(); }, 60000);
+}
+</script>
+</body>
+</html>
