@@ -44,6 +44,7 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
   <nav id="nav">
     <button data-v="station">My checklist</button>
     <button data-v="pick">Pick list</button>
+    <button data-v="paper">Paper lists</button>
     <button data-v="floor">Ashley · floor</button>
     <button data-v="queue">Ashley · queue</button>
     <button data-v="progress">Progress</button>
@@ -487,6 +488,68 @@ function printPick(id) {
   w.document.close();
 }
 
+// ---------- paper prep lists (temporary, until the iPads + label printing are set up) ----------
+// Same three sheets the team has been using (System Items / Mini Kits & Flights / Lacquer list), built from what's
+// still outstanding: last 3 transfer requests minus what's already in an Amazon shipment from the last 60 days.
+// Staff never see days of stock: the Amazon column says Out of stock / Low stock; VIP tags mark the most urgent.
+function paperItems() {
+  return ((S.paper && S.paper.lines) || []).filter(l => l.left > 0).map(l => {
+    const oos = l.avail === 0 && l.inbound === 0, days = l.vel > 0 ? (l.avail + l.inbound) / l.vel : 9999;
+    return { ...l, qty: l.left, pr: oos ? -1 : days, amz: oos ? 'Out of stock' : days <= 45 ? 'Low stock' : '' };
+  }).sort((a, b) => a.pr - b.pr || a.sku.localeCompare(b.sku));
+}
+function printPaper() {
+  const items = paperItems(); if (!items.length) { toast('Nothing outstanding to print'); return; }
+  const e = esc;
+  const boxes = (q, per) => { const full = Math.floor(q / per), rest = q % per;
+    return (full ? `${full} Box${full > 1 ? 'es' : ''} of ${per}` : '') + (rest ? `${full ? ' + ' : ''}1 Box of ${rest} <b class="crit">(partial — check with Ashley)</b>` : ''); };
+  const sysR = t => /base coat|top coat/i.test(t) ? { per: 240, dims: '16 x 12 x 12' } : /revive/i.test(t) ? { per: 150, dims: '' } : /nail prep/i.test(t) ? { per: 96, dims: '16 x 12 x 12' } : null;
+  const when = new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
+  const vip = x => x.pr <= 15 ? '<span class="vip">VIP</span>' : x.pr <= 45 ? '<span class="vip v2">VIP 2</span>' : '';
+  const tick = '<span class="box"></span>', left = '<div class="left">_________ Shipped &nbsp; _________ Left</div>';
+  const simple = (list, ruleFor) => list.map(x => { const rule = ruleFor(x);
+    const note = rule ? boxes(x.qty, rule.per) + (rule.dims ? ` - ${rule.dims}` : '') : `${n(x.qty)} units — box: ________`;
+    return `<tr><td class="c">${tick}</td><td class="c">${tick}</td><td class="mono">${e(x.sku)}</td><td>${e(x.name)} ${vip(x)}</td><td class="r qty">${n(x.qty)}</td><td>${note}${left}</td><td class="pri">${e(x.amz)}</td><td class="c">${tick}</td><td class="c">${tick}</td></tr>`; }).join('');
+  const lqBoxes = [], small = [];
+  items.filter(x => x.type === 'lq').forEach(x => { let q = x.qty;
+    while (q >= 960) { lqBoxes.push({ set: true, pr: x.pr, lines: [{ ...x, qty: 192 }], dims: '16 x 12 x 12' }); q -= 960; }
+    while (q >= 288) { lqBoxes.push({ pr: x.pr, lines: [{ ...x, qty: 288 }], dims: '16 x 16 x 12' }); q -= 288; }
+    if (q === 192) { lqBoxes.push({ pr: x.pr, lines: [{ ...x, qty: 192 }], dims: '16 x 12 x 12' }); q = 0; }
+    if (q > 0) small.push({ ...x, qty: q }); });
+  const mixed = [];
+  small.forEach(x => { const b = mixed.find(m => m.total + x.qty <= 288); if (b) { b.lines.push(x); b.total += x.qty; b.pr = Math.min(b.pr, x.pr); } else mixed.push({ lines: [x], total: x.qty, pr: x.pr }); });
+  mixed.forEach(m => lqBoxes.push({ pr: m.pr, lines: m.lines, dims: m.total <= 192 ? '16 x 12 x 12' : '16 x 16 x 12', mixed: m.lines.length > 1 }));
+  lqBoxes.sort((a, b) => a.pr - b.pr);
+  let boxNo = 0;
+  const lqRows = lqBoxes.map(b => { const total = b.lines.reduce((t, l) => t + l.qty, 0);
+    const label = b.set ? `<b>5 identical boxes of 192 — ${b.dims}</b> · send all 5 together (one set, never split)` : `Box ${++boxNo} · <b>${b.dims}</b>${b.mixed ? ' · mixed box' : ''}`;
+    return `<tr class="boxhead"><td colspan="9">${label} &nbsp; <span class="wt">Weight ________</span></td></tr>` +
+      b.lines.map(l => `<tr><td class="c">${tick}</td><td class="c">${tick}</td><td class="mono">${e(l.sku)}</td><td>${e(l.name)} ${vip(l)}</td><td class="r qty">${n(l.qty)}${b.set ? ' × 5' : ''}</td><td>${b.set ? `${n(l.qty * 5)} units total` : ''}</td><td class="pri">${e(l.amz)}</td><td class="c">${tick}</td><td class="c">${tick}</td></tr>`).join('') +
+      (b.lines.length > 1 ? `<tr class="tot"><td colspan="4" class="r">TOTAL QTY</td><td class="r qty">${n(total)}</td><td colspan="4"></td></tr>` : ''); }).join('');
+  const sec = (title, body, list) => !list.length ? '' : `<section><h1>${title} - ${when}</h1>
+    <div class="sub">${list.length} SKUs · ${n(list.reduce((t, x) => t + x.qty, 0))} units · most urgent first · VIP = do these first</div>
+    <div class="sign">Name<span></span> Date<span style="width:110px"></span></div>
+    <table><thead><tr>${['Labels Ready', 'Working On', 'SKU', 'Name', 'Quantity', 'Notes', 'Amazon', 'Packed', 'Shipped'].map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></section>`;
+  const of = t => items.filter(x => x.type === t);
+  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this site to print'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>FBA Prep Lists ${e(when)}</title><style>
+    body{font-family:Arial,Helvetica,sans-serif;color:#0f2242;margin:28px}section{page-break-after:always}section:last-of-type{page-break-after:auto}
+    h1{font-size:21px;margin:0 0 4px}.sub{color:#5b6b85;font-size:12.5px;margin-bottom:10px}
+    .sign{display:flex;gap:36px;font-size:13px;margin:0 0 12px}.sign span{display:inline-block;border-bottom:1px solid #0f2242;width:200px;margin-left:6px}
+    table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:26px}th{background:#0f2242;color:#fff;text-align:left;padding:7px 8px;font-size:11px;letter-spacing:.03em;text-transform:uppercase}
+    td{padding:8px;border-bottom:1px solid #d9dee8;vertical-align:top}.r{text-align:right}.c{text-align:center}.mono{font-family:Menlo,Consolas,monospace;font-size:12px;white-space:nowrap}
+    .qty{font-weight:700;font-size:14.5px;white-space:nowrap}.pri{font-size:11.5px;color:#b42318;font-weight:700;white-space:nowrap}
+    .box{display:inline-block;width:15px;height:15px;border:1.5px solid #0f2242;border-radius:3px}.left{font-size:11.5px;color:#5b6b85;margin-top:6px}.crit{color:#c0392b}
+    .vip{font-size:10px;font-weight:700;background:#fde7e7;color:#b42318;border-radius:4px;padding:1px 5px;margin-left:4px}.vip.v2{background:#fff1d6;color:#8a5a00}
+    tr.boxhead td{background:#eef1f6;font-size:12.5px;border-top:2px solid #0f2242}.wt{float:right;color:#5b6b85}tr.tot td{font-weight:700;background:#f6f8fb}
+    .btn{position:fixed;top:18px;right:24px;background:#0f2242;color:#fff;border:0;border-radius:6px;padding:9px 16px;font-size:13px;cursor:pointer}
+    @media print{.btn{display:none}body{margin:10mm}tr{page-break-inside:avoid}thead{display:table-header-group}}</style></head><body><button class="btn" onclick="window.print()">Print</button>
+    ${sec('VBC System Items', simple(of('sys'), x => sysR(x.name + ' ' + x.title)), of('sys'))}
+    ${sec('VBC Mini Kits &amp; Flights', simple(of('mk'), () => ({ per: 48, dims: '16 x 12 x 12' })), of('mk'))}
+    ${sec('VBC FBA Lacquer List', lqRows, of('lq'))}</body></html>`);
+  w.document.close();
+}
+
 // ---------- views ----------
 const views = {
   station() {
@@ -656,6 +719,22 @@ const views = {
     }).join('') + '<p class="foot">Sorted: out of stock on Amazon first, then by product type. Case counts use each SKU\'s case pack from the Master SKU List.</p>';
   },
 
+  paper() {
+    const P = S.paper || { lines: [], requests: [] };
+    const items = paperItems(), all = [...(P.lines || [])].sort((a, b) => (b.left > 0) - (a.left > 0) || a.sku.localeCompare(b.sku));
+    const note = !P.connected ? `<div class="qa" style="margin-bottom:14px"><b>Amazon shipments aren't synced yet</b>, so nothing is subtracted. The VBC dashboard's FBA shipments sync fills this in.</div>`
+      : `<div class="qa" style="margin-bottom:14px;background:var(--soft)">Subtracting ${P.shipments} Amazon FBA shipment${P.shipments === 1 ? '' : 's'} created since ${esc(fmtDay(P.since + 'T12:00:00'))}${P.syncedAt ? ` · shipments synced ${esc(new Date(P.syncedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}.</div>`;
+    const tot = k => all.reduce((a, l) => a + l[k], 0);
+    return `<div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start"><div><h1>Paper prep lists</h1><p class="lead">Temporary, until the iPads and label printing are set up. Built from the last ${P.requests.length} transfer requests${P.requests.length ? ` (closed ${P.requests.map(r => esc(fmtDay(r.closed_at))).join(', ')})` : ''}, minus anything already in an Amazon shipment from the last 2 months.</p></div>
+      <button class="btn go" data-act="printpaper" ${items.length ? '' : 'disabled'}>Print paper lists</button></div>${note}
+      <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="card kpi dark"><small>STILL TO PREP</small><b>${n(tot('left'))} units</b><span style="font-size:13px;color:#C9D3EA">${items.length} SKUs</span></div>
+        <div class="card kpi"><small>APPROVED (LAST ${P.requests.length} REQUESTS)</small><b>${n(tot('approved'))}</b></div><div class="card kpi"><small>ALREADY IN AMAZON SHIPMENTS</small><b>${n(Math.min(tot('approved'), all.reduce((a, l) => a + Math.min(l.shipped, l.approved), 0)))}</b></div></div>
+      <div class="card scroll"><table><thead><tr><th>SKU</th><th>Product</th><th>Type</th><th class="r">Approved</th><th class="r">In shipments</th><th class="r">Still to prep</th></tr></thead><tbody>
+      ${all.map(l => `<tr style="${l.left ? '' : 'opacity:.5'}"><td class="mono">${esc(l.sku)}</td><td>${esc(l.name)}</td><td>${TYPE[l.type]}</td><td class="r">${n(l.approved)}</td><td class="r">${n(l.shipped)}</td><td class="r" style="font-weight:800">${l.left ? n(l.left) : 'Done'}</td></tr>`).join('') || '<tr><td colspan="6" style="padding:20px;color:var(--sub)">No closed transfer requests yet.</td></tr>'}
+      </tbody></table></div>
+      <p class="foot">The printed sheets use the team's usual layout and box rules, most urgent first. The Amazon column says Out of stock / Low stock; VIP marks the ones to do first.</p>`;
+  },
+
   progress() {
     const today = S.log.filter(l => l.day === todayKey());
     const people = S.STAFF.map(p => { const mine = today.filter(l => l.who === p.name); const val = p.type === 'lq' ? mine.reduce((a, l) => a + l.units, 0) : mine.reduce((a, l) => a + l.boxes, 0);
@@ -705,7 +784,7 @@ const views = {
 };
 
 // ---------- render + routing ----------
-const VIEWS = ['station', 'pick', 'floor', 'queue', 'progress', 'eod'];
+const VIEWS = ['station', 'pick', 'paper', 'floor', 'queue', 'progress', 'eod'];
 const cur = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'station';
 function render() {
   const v = cur();
@@ -713,7 +792,7 @@ function render() {
   if (!L.pass) { $('app').innerHTML = `<div class="card" style="max-width:420px;margin:40px auto;padding:26px"><h1 style="font-size:26px">Enter the station passcode</h1><p class="lead">Asked once on each iPad or computer.</p>
     <form id="passForm"><input id="pass" type="password" autocomplete="current-password" style="width:100%;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><button class="btn go" style="width:100%;margin-top:12px">Open</button></form></div>`; return; }
   if (!S) { $('app').innerHTML = loadErr ? `<div class="card" style="padding:24px"><h2 style="margin:0 0 6px">Couldn't load</h2><p class="lead" style="margin:0">${esc(loadErr)}</p></div>` : '<p class="lead">Loading…</p>'; return; }
-  if (!Object.keys(S.skus).length && !['eod', 'pick', 'floor', 'station'].includes(v)) { $('app').innerHTML = `<div class="card" style="padding:28px"><h1>Nothing to prep yet</h1><p class="lead" style="margin:0">Closed transfer requests from the VBC dashboard show up here${S.prepStart ? ` (counting from ${esc(S.prepStart)})` : ''}.</p></div>`; return; }
+  if (!Object.keys(S.skus).length && !['eod', 'pick', 'paper', 'floor', 'station'].includes(v)) { $('app').innerHTML = `<div class="card" style="padding:28px"><h1>Nothing to prep yet</h1><p class="lead" style="margin:0">Closed transfer requests from the VBC dashboard show up here${S.prepStart ? ` (counting from ${esc(S.prepStart)})` : ''}.</p></div>`; return; }
   $('app').innerHTML = (S.demo ? '<div class="qa" style="margin-bottom:16px"><b>Demo mode:</b> using the sample transfer request in the "DEMO transfer request" tab. Delete that tab to switch to real transfer requests; demo boxes won\'t count.</div>' : '') + views[v]();
 }
 addEventListener('hashchange', render);
@@ -768,6 +847,7 @@ document.addEventListener('click', e => {
   if (b.dataset.pick) { const on = b.dataset.on !== '1'; return act({ action: 'pick', request_id: b.dataset.req, sku: b.dataset.pick, who: L.who || '', picked: on }, on ? 'Picked ✓' : 'Unchecked'); }
   const a = b.dataset.act;
   if (a === 'printpick') return printPick(b.dataset.id);
+  if (a === 'printpaper') return printPaper();
   if (a === 'switch') { L.who = null; saveLocal(); render(); }
   if (a === 'packed') act({ action: 'packed', station: b.dataset.station, who: L.who }, 'All packed — nice!');
   if (a === 'handed') act({ action: 'packed', kind: 'handed', station: b.dataset.station, who: L.who }, 'Handed off ✓');
