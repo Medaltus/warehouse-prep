@@ -52,3 +52,9 @@ No build step and no dependencies. Framework preset: Other.
 ## Work calendar
 
 Closed on weekends except Black Friday weekend (the Sat/Sun after Thanksgiving), and on the Medaltus holiday list (`CLOSED_DAYS` in lib/data.js; extra dates can go in prep_settings → `closed_days`). Day slots, "next shipment" for Del, and the crew all follow it; on a closed day nobody is on the crew unless Ashley turns someone on. No lunch scheduling.
+
+## ShipStation stores → stations
+
+`lib/stations.js` maps every active ShipStation store to the station that prints + pulls its orders (Station 1 seller-fulfilled + Luccini, 2 3PL brands, 3 Skinuva, 4 Dazzle Dry). Stores marked `confirm` are assumptions to check with Ashley (`ASHLEY_QUESTIONS`). A new store not in the list shows as unassigned on Ashley's page. Cloud Cafe, PB & Jay, skinside SEOUL and The Crème Shop are Amazon partnerships, not 3PL, so they have no ShipStation store.
+
+Label timing: orders in before 1 PM ET ship today; the last print after 1 PM takes every order up to that moment, and orders after it count toward tomorrow.
