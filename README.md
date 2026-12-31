@@ -1,8 +1,9 @@
 # warehouse-prep
 
-Medaltus warehouse FBA prep stations for VB Cosmetics / Dazzle Dry.
+Medaltus **Warehouse Team** app: daily checklists (station orders + FBA prep), pick lists and Del's FBA shipment file for VB Cosmetics / Dazzle Dry.
 
 - **My checklist** (`#station`): each person's list for the day — their station order steps first (print + pull, pack, the 1 PM orders), then FBA prep. Their station's badge shows how many orders are waiting for labels and turns red at 10:30 (no labels yet) or after 1 PM (orders from before 1 PM still unlabeled). Print steps tick themselves when ShipStation shows the labels; packers tap **All packed**.
+- **Pick list** (`#pick`): one list per closed transfer request (approved units, cases by each SKU's Master SKU List case pack), out of stock on Amazon first. Tap a line when it's pulled from 350 (saved to `prep_picks` with who + when); Print pick list for paper.
 - **Ashley · floor** (`#floor`): every station — who's on it, label prints, waiting, for tomorrow, packed, status — plus everyone's current step, stores with no station, and the **All hands on orders** switch.
 - FBA prep on the checklist: staff tap their name and get the next batch for their product type (box count, box size, QA count), print 2x1 labels (box labels + FNSKU stickers) on the Zebra ZP 450, and mark boxes done.
 - **Ashley · queue** (`#queue`): everything left on closed transfer requests, in priority order, slotted into Today / Tomorrow / later by daily capacity. Move up/down, pin, hold.

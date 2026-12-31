@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FBA Prep · Medaltus</title>
+<title>Warehouse Team · Medaltus</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -40,9 +40,10 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
 #toast.on{opacity:1}
 </style>
 <header>
-  <span class="logo">medaltus</span><span class="tag">FBA PREP</span>
+  <span class="logo">medaltus</span><span class="tag">WAREHOUSE TEAM</span>
   <nav id="nav">
     <button data-v="station">My checklist</button>
+    <button data-v="pick">Pick list</button>
     <button data-v="floor">Ashley · floor</button>
     <button data-v="queue">Ashley · queue</button>
     <button data-v="progress">Progress</button>
@@ -62,6 +63,10 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
 .ck li.now.red{background:var(--redbg);border-color:var(--red)}.ck li.now.red i{background:var(--red)}.ck li em{font-style:normal;font-weight:800;color:var(--red)}
 .p-ord{background:var(--navy);color:#fff}:root[data-theme=dark] .p-ord{background:#2B3F73}.prow2{display:flex;flex-wrap:wrap;gap:8px}.prow2+.prow2{margin-top:10px}.who .pill{padding:4px 10px}
 .backbtn{display:inline-flex;align-items:center;gap:6px;background:var(--navy);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-size:17px;font-weight:700;min-height:48px;margin:0 0 14px}:root[data-theme=dark] .backbtn{background:#2B3F73}
+.picks{display:grid;gap:8px}.pk{display:flex;align-items:center;gap:14px;text-align:left;background:var(--soft);border:2px solid transparent;border-radius:14px;padding:12px 14px;min-height:64px;width:100%}
+.pk:hover{border-color:var(--navy)}.pk .ck2{width:34px;height:34px;border-radius:9px;border:2px solid var(--navy);display:grid;place-items:center;font-weight:800;font-size:20px;flex:none;background:var(--card)}
+.pk .pn{flex:1;display:grid;gap:2px}.pk .pn b{font-size:17px}.pk small{color:var(--sub);font-size:13px}.pk .pq{display:grid;text-align:right}.pk .pq b{font-size:22px}
+.pk.on{background:var(--mint);opacity:.8}.pk.on .ck2{background:var(--green);border-color:var(--green);color:var(--navy)}
 .ck-all{background:var(--ambbg);color:var(--amb);border:2px solid var(--amb);border-radius:14px;padding:14px 18px;margin-bottom:14px;font-size:16px}.ck-all b{font-size:20px}
 </style>
 <main id="app"></main>
@@ -456,6 +461,32 @@ function currentStep(name) {
   const sc = schedOf(name); return sc && sc.note ? sc.note : '—';
 }
 
+// ---------- pick list ----------
+const caseTxt = (q, cp) => { cp = cp || 96; const c = Math.floor(q / cp), r = q % cp; return (c ? `${c} case${c > 1 ? 's' : ''}` : '') + (c && r ? ' + ' : '') + (r ? `${r} loose` : '') + ` (of ${cp})`; };
+const fmtDay = d => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+const TYPE_ORDER = { sys: 0, mk: 1, lq: 2 };
+function pickSorted(pl) {
+  const pri = l => { const s = S.skus[l.sku]; return s && s.left > 0 && oosOf(s) ? 0 : 1; };
+  return [...pl.lines].sort((a, b) => a.picked - b.picked || pri(a) - pri(b) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.name.localeCompare(b.name));
+}
+function printPick(id) {
+  const pl = (S.pickLists || []).find(x => x.id === id); if (!pl) return;
+  const lines = pickSorted({ lines: pl.lines.map(l => ({ ...l, picked: false })) });
+  const units = lines.reduce((a, l) => a + l.qty, 0);
+  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this site to print'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Pick list ${esc(fmtDay(pl.closed_at))}</title><style>body{font-family:Arial,sans-serif;color:#0f2242;margin:24px}h1{font-size:22px;margin:0 0 4px}.sub{color:#5b6b85;font-size:13px;margin-bottom:12px}
+    .sign{display:flex;gap:36px;font-size:13px;margin:0 0 14px}.sign span{display:inline-block;border-bottom:1px solid #0f2242;width:180px;margin-left:6px}table{width:100%;border-collapse:collapse;font-size:13.5px}
+    th{background:#0f2242;color:#fff;text-align:left;padding:7px 8px;font-size:11px;text-transform:uppercase}td{padding:8px;border-bottom:1px solid #d9dee8}tr:nth-child(even) td{background:#f6f8fb}
+    .r{text-align:right}.c{text-align:center}.mono{font-family:Menlo,Consolas,monospace;font-size:12px}.box{display:inline-block;width:16px;height:16px;border:1.5px solid #0f2242;border-radius:3px}
+    @media print{body{margin:10mm}tr{page-break-inside:avoid}thead{display:table-header-group}}</style></head><body>
+    <h1>Pick list · Warehouse 350 → FBA prep</h1><div class="sub">${pl.id === 'DEMO' ? 'Demo transfer request' : 'Transfer request closed ' + esc(fmtDay(pl.closed_at))} · ${lines.length} SKUs · ${n(units)} units</div>
+    <div class="sign">Picked by<span></span> Date<span style="width:110px"></span> Checked by<span></span></div>
+    <table><thead><tr><th class="c">#</th><th>SKU</th><th>Product</th><th>Type</th><th class="r">Qty</th><th>Cases</th><th class="c">Picked</th></tr></thead><tbody>
+    ${lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(l.sku)}</td><td>${esc(l.name)}</td><td>${esc(l.category || TYPE[l.type])}</td><td class="r"><b>${n(l.qty)}</b></td><td>${esc(caseTxt(l.qty, l.casePack))}</td><td class="c"><span class="box"></span></td></tr>`).join('')}
+    </tbody></table><script>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+
 // ---------- views ----------
 const views = {
   station() {
@@ -605,6 +636,26 @@ const views = {
           ${(S.ashleyQuestions || []).length ? `<h3 style="margin:16px 0 6px;font-size:16px">Confirm with Ashley</h3>${S.ashleyQuestions.map(q => `<div class="tline" style="padding:7px 0">${esc(q)}</div>`).join('')}<p class="foot">Until you confirm, each of these counts on the station named first in the question.</p>` : ''}</div></div>`;
   },
 
+  pick() {
+    const lists = (S.pickLists || []).filter(pl => pl.lines.some(l => !l.picked) || pl.lines.some(l => String(l.at).slice(0, 10) === new Date().toISOString().slice(0, 10)));
+    if (!lists.length) return `<h1>Pick list</h1><p class="lead">When a transfer request is closed on the VBC dashboard, its pick list shows up here.</p><div class="card" style="padding:28px"><h2 style="margin:0 0 6px">Nothing to pick</h2><p class="lead" style="margin:0">Every closed transfer request has been picked.</p></div>`;
+    return `<h1>Pick list</h1><p class="lead">Pull these from Warehouse 350 to the FBA prep area. Tap each line as soon as it's pulled.</p>` + lists.map(pl => {
+      const lines = pickSorted(pl), done = lines.filter(l => l.picked).length, pct = Math.round(done / lines.length * 100);
+      const units = lines.reduce((a, l) => a + l.qty, 0);
+      return `<div class="card" style="padding:18px 20px;margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+          <div><h2 style="margin:0;font-size:22px">${pl.id === 'DEMO' ? 'Demo transfer request' : `Transfer request · closed ${esc(fmtDay(pl.closed_at))}`}</h2>
+            <div style="color:var(--sub);font-size:14px">${lines.length} SKUs · ${n(units)} units · ${done === lines.length ? '<b style="color:light-dark(#0B6B4A,#7BF0C4)">All picked ✓</b>' : `<b>${done} of ${lines.length} picked</b>`}</div></div>
+          <button class="btn ghost" data-act="printpick" data-id="${esc(pl.id)}" style="min-height:44px;padding:8px 16px;font-size:15px">Print pick list</button></div>
+        <div class="bar" style="margin:12px 0 14px;height:10px"><i style="width:${pct}%"></i></div>
+        <div class="picks">${lines.map(l => { const s = S.skus[l.sku]; const oos = s && s.left > 0 && oosOf(s);
+          return `<button class="pk ${l.picked ? 'on' : ''}" data-pick="${esc(l.sku)}" data-req="${esc(pl.id)}" data-on="${l.picked ? 1 : 0}">
+            <span class="ck2">${l.picked ? '✓' : ''}</span>
+            <span class="pn"><b>${esc(l.name)}</b><small>${esc(l.sku)}${l.code ? ' · ' + esc(l.code) : ''}${oos ? ' · <span class="pill p-red">Out of stock on Amazon</span>' : ''}</small>${l.picked ? `<small>Picked${l.by ? ' by ' + esc(l.by) : ''}${l.at ? ' · ' + hmTxt(new Date(l.at)) : ''}</small>` : ''}</span>
+            <span class="pq"><b>${n(l.qty)}</b><small>${esc(caseTxt(l.qty, l.casePack))}</small></span></button>`; }).join('')}</div></div>`;
+    }).join('') + '<p class="foot">Sorted: out of stock on Amazon first, then by product type. Case counts use each SKU\'s case pack from the Master SKU List.</p>';
+  },
+
   progress() {
     const today = S.log.filter(l => l.day === todayKey());
     const people = S.STAFF.map(p => { const mine = today.filter(l => l.who === p.name); const val = p.type === 'lq' ? mine.reduce((a, l) => a + l.units, 0) : mine.reduce((a, l) => a + l.boxes, 0);
@@ -654,7 +705,7 @@ const views = {
 };
 
 // ---------- render + routing ----------
-const VIEWS = ['station', 'floor', 'queue', 'progress', 'eod'];
+const VIEWS = ['station', 'pick', 'floor', 'queue', 'progress', 'eod'];
 const cur = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'station';
 function render() {
   const v = cur();
@@ -662,7 +713,7 @@ function render() {
   if (!L.pass) { $('app').innerHTML = `<div class="card" style="max-width:420px;margin:40px auto;padding:26px"><h1 style="font-size:26px">Enter the station passcode</h1><p class="lead">Asked once on each iPad or computer.</p>
     <form id="passForm"><input id="pass" type="password" autocomplete="current-password" style="width:100%;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><button class="btn go" style="width:100%;margin-top:12px">Open</button></form></div>`; return; }
   if (!S) { $('app').innerHTML = loadErr ? `<div class="card" style="padding:24px"><h2 style="margin:0 0 6px">Couldn't load</h2><p class="lead" style="margin:0">${esc(loadErr)}</p></div>` : '<p class="lead">Loading…</p>'; return; }
-  if (!Object.keys(S.skus).length && v !== 'eod') { $('app').innerHTML = `<div class="card" style="padding:28px"><h1>Nothing to prep yet</h1><p class="lead" style="margin:0">Closed transfer requests from the VBC dashboard show up here${S.prepStart ? ` (counting from ${esc(S.prepStart)})` : ''}.</p></div>`; return; }
+  if (!Object.keys(S.skus).length && !['eod', 'pick', 'floor', 'station'].includes(v)) { $('app').innerHTML = `<div class="card" style="padding:28px"><h1>Nothing to prep yet</h1><p class="lead" style="margin:0">Closed transfer requests from the VBC dashboard show up here${S.prepStart ? ` (counting from ${esc(S.prepStart)})` : ''}.</p></div>`; return; }
   $('app').innerHTML = (S.demo ? '<div class="qa" style="margin-bottom:16px"><b>Demo mode:</b> using the sample transfer request in the "DEMO transfer request" tab. Delete that tab to switch to real transfer requests; demo boxes won\'t count.</div>' : '') + views[v]();
 }
 addEventListener('hashchange', render);
@@ -714,7 +765,9 @@ document.addEventListener('click', e => {
   if (b.dataset.down) return act({ action: 'move', sku: b.dataset.down, delta: 6 });
   if (b.dataset.pin) return act({ action: 'pin', sku: b.dataset.pin, on: !S.pins.includes(b.dataset.pin.toUpperCase()) });
   if (b.dataset.hold) return act({ action: 'hold', sku: b.dataset.hold, on: !S.holds.includes(b.dataset.hold.toUpperCase()) });
+  if (b.dataset.pick) { const on = b.dataset.on !== '1'; return act({ action: 'pick', request_id: b.dataset.req, sku: b.dataset.pick, who: L.who || '', picked: on }, on ? 'Picked ✓' : 'Unchecked'); }
   const a = b.dataset.act;
+  if (a === 'printpick') return printPick(b.dataset.id);
   if (a === 'switch') { L.who = null; saveLocal(); render(); }
   if (a === 'packed') act({ action: 'packed', station: b.dataset.station, who: L.who }, 'All packed — nice!');
   if (a === 'handed') act({ action: 'packed', kind: 'handed', station: b.dataset.station, who: L.who }, 'Handed off ✓');

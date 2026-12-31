@@ -28,6 +28,7 @@
  * Station orders (ShipStation counts are read live; only these taps are saved — tab prep_orders):
  *   { action:'packed', station, who, kind }  → kind 'packed' = "All packed"; kind 'handed' = puller gave the printed + pulled orders to the packers
  *   { action:'allhands', on }          → Ashley's All hands on orders switch (today only)
+ *   { action:'pick', request_id, sku, who, picked }  → pick list line pulled from 350 (tab prep_picks)
  */
 const { appendRows, replaceRows, readRows, getSheetsToken } = require('../lib/sheets');
 const crypto = require('crypto');
@@ -176,6 +177,11 @@ module.exports = async (req, res) => {
       case 'packed': { // station order step: every printed order for this station is packed
         const st = clean(b.station, 4); if (!st) return res.status(400).json({ error: 'Missing station' });
         await appendRows(TR_SHEET_ID, 'prep_orders', [[now, nyDay(), st, clean(b.who, 40), b.kind === 'handed' ? 'handed' : 'packed']], tk);
+        return res.status(200).json({ ok: true });
+      }
+      case 'pick': { // pick list line picked (or un-picked)
+        if (!b.request_id || !b.sku) return res.status(400).json({ error: 'Missing line' });
+        await appendRows(TR_SHEET_ID, 'prep_picks', [[now, clean(b.request_id, 60), clean(b.sku, 30), clean(b.who, 40), b.picked === false ? 'no' : 'yes']], tk);
         return res.status(200).json({ ok: true });
       }
       case 'allhands': { // Ashley: everyone helps with orders until she switches it off
