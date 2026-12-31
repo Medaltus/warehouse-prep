@@ -500,6 +500,7 @@ const views = {
       </div>
       ${lines}${setNote}${handNote}
       <div class="qa"><b>QA before closing:</b> count ${n(t.per)} bagged + labeled units per box${t.boxes > 1 ? ` (${t.boxes} boxes)` : ''}. No partial boxes.</div>
+      ${S.locks && S.locks[todayKey()] ? `<div class="qa" style="background:var(--ambbg);color:var(--amb);border:2px solid var(--amb);font-size:16px"><b>Del already locked today's FBA list (${hmTxt(new Date(S.locks[todayKey()].at))}).</b> When you finish, put ${t.boxes > 1 ? 'these boxes' : 'this box'} on <b>TOMORROW'S RACK</b>, not today's.</div>` : ''}
       ${printed ? `<div class="sentnote">Labels ready: <b>${t.boxes} box label${t.boxes > 1 ? 's' : ''} + ${n(t.units)} FNSKU stickers</b>.</div>` : ''}
       ${actions}
       <div class="why">${t.active ? 'Others won\'t get this while you\'re on it.' : `Why first: ${whyOf(t)}`}</div></div>
