@@ -150,7 +150,7 @@ async function api(path, body) {
 async function load() {
   try {
     const d = await api('/api/state');
-    S = { ...d, skus: Object.fromEntries(d.skus.map(s => [s.sku, s])), STAFF: d.staff,
+    S = { ...d, skus: Object.fromEntries(d.skus.map(s => [s.sku, s])), STAFF: d.staff, claims: d.claims || [], sets: d.sets || [],
       log: d.log.map(l => ({ ...l, mixed: l.lines && l.lines.length > 1 ? l.lines : null, time: new Date(l.logged_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) })) };
     loadErr = '';
   } catch (e) { if (e.message !== 'passcode') loadErr = e.message; }
@@ -233,39 +233,80 @@ const flagOf = t => t.oos ? ['Out of stock', 'p-red'] : t.days < 4 ? [`${dl(t.da
 const batchTxt = t => t.set ? '5 × 192 set' : t.mixed && t.mixed.length > 1 ? `Mixed box (${n(t.units)})` : `${t.boxes} box${t.boxes > 1 ? 'es' : ''} of ${t.per}`;
 const whyOf = t => t.pinned ? 'pinned by Ashley' : t.oos ? 'out of stock on Amazon, nothing inbound' : `${dl(t.days)} left on Amazon (incl. inbound)`;
 
+// ---------- claims (who is working on what) ----------
+const claimItem = c => { const sk = S.skus[c.sku] || {};
+  return { id: 'claim:' + c.claim_id, claim: c, claim_id: c.claim_id, status: c.status, active: c.status === 'active', sku: c.sku, name: c.name, type: c.type, units: c.units, boxes: c.boxes,
+    per: c.per, dims: c.dims, mixed: c.lines && c.lines.length > 1 ? c.lines : null, set_id: c.set_id, set_boxes: c.set_boxes, note: c.note, started_at: c.started_at, who: c.who,
+    days: sk.vel ? daysOf(sk) : 999, oos: sk.sku ? oosOf(sk) : false }; };
+const activeOf = name => (S.claims || []).find(c => c.who === name && c.status === 'active');
+function myQueue(me) {
+  const cl = S.claims || [];
+  const mine = cl.filter(c => c.who === me.name && c.status === 'active').map(claimItem);
+  const handed = cl.filter(c => c.who === me.name && c.status === 'assigned').map(claimItem);
+  const open = cl.filter(c => c.status === 'open' && c.type === me.type).sort((a, b) => !!b.set_id - !!a.set_id).map(claimItem);
+  return [...mine, ...handed, ...open, ...plan().filter(t => t.type === me.type)];
+}
+function setBanner(me) {
+  const sets = (S.sets || []).filter(st => !st.complete && (!me || me.type === 'lq'));
+  if (!sets.length) return '';
+  return `<div class="qa" style="background:var(--redbg);color:var(--red);margin-bottom:14px"><b>5-box set${sets.length > 1 ? 's' : ''} not finished:</b> ${sets.map(st => `${esc(st.name)} — ${st.done} of 5 boxes done${st.parts.length ? ` (${st.parts.map(p => `${esc(p.who || 'open')}: ${p.boxes}`).join(', ')})` : ''}`).join(' · ')}. Finished boxes go to the set-hold area, not out with pickup.</div>`;
+}
+// Today's boxes for Del: 5-box set boxes ship only once all 5 are done (then every box of the set ships that day)
+function shipLogs() {
+  const setOf = l => { const sid = String(l.task_id || '').split('::')[0]; return sid.includes('SET-') ? (S.sets || []).find(st => st.set_id === sid) || { complete: false } : null; };
+  const ship = [], held = [];
+  S.log.forEach(l => { const st = setOf(l);
+    if (!st) { if (l.day === todayKey()) ship.push(l); return; }
+    if (!st.complete) { held.push(l); return; }
+    if (st.lastDay === todayKey()) ship.push(l); });
+  return { ship, held };
+}
+const findItem = id => { if (String(id).startsWith('claim:')) { const c = (S.claims || []).find(x => 'claim:' + x.claim_id === id); return c ? claimItem(c) : null; } return plan().find(t => t.id === id); };
+
 // ---------- views ----------
 const views = {
   station() {
     if (!L.who || !S.STAFF.some(p => p.name === L.who)) return `<h1>Who's prepping?</h1><p class="lead">Tap your name. Your FBA assignment comes from today's warehouse schedule.</p>
-      <div class="who">${S.STAFF.map(p => `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span><small>${esc(p.note)}</small></button>`).join('')}</div>`;
-    const me = S.STAFF.find(p => p.name === L.who); const mine = plan().filter(t => t.type === me.type);
+      <div class="who">${S.STAFF.map(p => { const act = activeOf(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span><small>${act ? `Prepping: ${esc(act.name)}` : esc(p.note)}</small></button>`; }).join('')}</div>`;
+    const me = S.STAFF.find(p => p.name === L.who);
+    const queue = myQueue(me);
     const doneToday = S.log.filter(l => l.day === todayKey() && l.who === me.name);
     const boxesToday = doneToday.reduce((a, l) => a + l.boxes, 0), unitsToday = doneToday.reduce((a, l) => a + l.units, 0);
+    const btn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     const top = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-      <h1>Next up for you</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)} · ${TYPE[me.type]} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px">Undo last box</button> ` : ''}<button class="linkbtn" data-act="switch" style="border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px">Switch person</button></span></div>`;
-    if (!mine.length) return top + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">All caught up</h2><p class="lead" style="margin:0">Nothing left on closed transfer requests for ${TYPE[me.type]}. Check with Ashley.</p></div>`;
-    const t = mine[0], [fl, fc] = flagOf(t), printed = L.printed === t.id;
+      <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)} · ${TYPE[me.type]} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}<button data-act="switch" style="${btn}">Switch person</button></span></div>`;
+    const banner = setBanner(me);
+    if (!queue.length) return top + banner + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">All caught up</h2><p class="lead" style="margin:0">Nothing left on closed transfer requests for ${TYPE[me.type]}. Check with Ashley.</p></div>`;
+    const t = queue[0], [fl, fc] = flagOf(t), printed = L.printed === t.id;
     const lines = t.mixed && t.mixed.length > 1 ? `<div class="qa" style="background:var(--soft)"><b>Mixed box:</b> ${t.mixed.map(l => `${esc(l.name)} × ${n(l.units)}`).join(' · ')}</div>` : '';
-    return top + `<div class="st"><div class="card task">
-      <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="sku">${esc(t.sku)}</div><h2>${esc(t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name)}</h2></div><span class="pill ${fc}" style="align-self:flex-start">${fl}</span></div>
+    const setNote = t.set_id || t.set ? `<div class="qa" style="background:var(--bluebg);color:var(--blue)"><b>5-box set${t.set_boxes ? ` · boxes ${esc(t.set_boxes)}` : ''}:</b> all 5 boxes ship to Amazon together. ${t.set && !t.active ? 'You can split it with a teammate when you start.' : 'If the set isn\'t finished today, finished boxes go to the set-hold area.'}</div>` : '';
+    const handNote = t.note ? `<div class="qa" style="background:var(--soft)">${esc(t.note)}</div>` : '';
+    const since = t.active && t.started_at ? ` · started ${new Date(t.started_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '';
+    const canPrint = me.labels !== false;
+    const actions = t.active
+      ? `<div class="acts">${canPrint ? `<button class="btn ghost" data-act="print" data-id="${esc(t.id)}">${printed ? 'Labels printed ✓ (reprint)' : 'Print labels'}</button>` : ''}<button class="btn go" data-act="done" data-id="${esc(t.id)}" ${canPrint ? '' : 'style="grid-column:1/-1"'}>Mark box${t.boxes > 1 ? 'es' : ''} done ✓</button></div>
+         <div class="acts"><button class="btn ghost" data-act="eod" data-id="${esc(t.id)}">End of day · hand off</button><button class="btn ghost" data-act="release" data-id="${esc(t.id)}" style="border-color:var(--line)">Put back on the list</button></div>`
+      : `<div class="acts">${canPrint ? `<button class="btn ghost" data-act="print" data-id="${esc(t.id)}">${printed ? 'Labels printed ✓ (reprint)' : 'Print labels'}</button>` : ''}<button class="btn go" data-act="start" data-id="${esc(t.id)}" ${canPrint ? '' : 'style="grid-column:1/-1"'}>Start prepping ▶</button></div>`;
+    return top + banner + `<div class="st"><div class="card task" ${t.active ? 'style="border-color:var(--green);box-shadow:0 0 0 3px var(--mint)"' : ''}>
+      <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="sku">${esc(t.sku)}${since}</div><h2>${esc(t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name)}</h2></div><span class="pill ${t.active ? 'p-mint' : fc}" style="align-self:flex-start">${t.active ? 'In progress' : fl}</span></div>
       <div class="two">
-        <div class="panel" style="background:var(--mint)"><small>PREP NOW</small><div class="big">${n(t.units)} units</div><div style="font-size:15px">${t.set ? '5 identical boxes · send all 5 together' : batchTxt(t)}</div></div>
+        <div class="panel" style="background:var(--mint)"><small>PREP NOW</small><div class="big">${n(t.units)} units</div><div style="font-size:15px">${t.set ? '5 identical boxes · ship all 5 together' : batchTxt(t)}</div></div>
         <div class="panel" style="background:var(--soft)"><small>BOXES</small><div class="big">${t.boxes} box${t.boxes > 1 ? 'es' : ''}</div><div class="mid">${t.dims}</div><div style="font-size:14px">${n(t.per)} units in each box</div></div>
       </div>
-      ${lines}
+      ${lines}${setNote}${handNote}
       <div class="qa"><b>QA before closing:</b> count ${n(t.per)} bagged + labeled units per box${t.boxes > 1 ? ` (${t.boxes} boxes)` : ''}. No partial boxes.</div>
-      ${printed ? `<div class="sentnote">Labels ready: <b>${t.boxes} box label${t.boxes > 1 ? 's' : ''} + ${n(t.units)} FNSKU stickers</b>. Prep, close the box${t.boxes > 1 ? 'es' : ''}, then tap Mark box done.</div>` : ''}
-      <div class="acts"><button class="btn ghost" data-act="print" data-id="${esc(t.id)}">${printed ? 'Labels printed ✓ (reprint)' : 'Print labels'}</button><button class="btn go" data-act="done" data-id="${esc(t.id)}">Mark box${t.boxes > 1 ? 'es' : ''} done ✓</button></div>
-      <div class="why">Why first: ${whyOf(t)}</div></div>
-      <div class="card after"><h3>AFTER THIS · ${TYPE[me.type].toUpperCase()}</h3><ul>${mine.slice(1, 7).map(x => { const [f, c] = flagOf(x);
-        return `<li><div><div class="n">${esc(x.mixed && x.mixed.length > 1 ? 'Mixed lacquer box' : x.name)}</div><div class="s">${esc(x.sku)} · ${n(x.units)} units · ${dayName(x.day)}</div></div><div class="r">${batchTxt(x)}<div><span class="pill ${c}" style="font-size:11px;margin-top:3px">${f}</span></div></div></li>`; }).join('') || '<li><span class="s">Nothing else queued.</span></li>'}</ul>
+      ${printed ? `<div class="sentnote">Labels ready: <b>${t.boxes} box label${t.boxes > 1 ? 's' : ''} + ${n(t.units)} FNSKU stickers</b>.</div>` : ''}
+      ${actions}
+      <div class="why">${t.active ? 'Others won\'t get this while you\'re on it.' : `Why first: ${whyOf(t)}`}</div></div>
+      <div class="card after"><h3>AFTER THIS · ${TYPE[me.type].toUpperCase()}</h3><ul>${queue.slice(1, 7).map(x => { const [f, c] = flagOf(x);
+        return `<li><div><div class="n">${esc(x.mixed && x.mixed.length > 1 ? 'Mixed lacquer box' : x.name)}</div><div class="s">${esc(x.sku)} · ${n(x.units)} units · ${x.claim ? (x.status === 'assigned' ? 'handed to you' : 'set part') : dayName(x.day)}</div></div><div class="r">${batchTxt(x)}<div><span class="pill ${c}" style="font-size:11px;margin-top:3px">${f}</span></div></div></li>`; }).join('') || '<li><span class="s">Nothing else queued.</span></li>'}</ul>
       <p class="s" style="font-size:12.5px;color:var(--sub);margin:12px 0 0">The order updates as boxes are marked done, new transfers land or Ashley moves things.</p></div></div>`;
   },
 
   queue() {
     const tasks = plan(); const skus = Object.values(S.skus);
     const first = {}; tasks.forEach(t => { (t.mixed || [{ sku: t.sku }]).forEach(l => { if (!first[l.sku]) first[l.sku] = t; }); });
-    const total = skus.reduce((a, s) => a + s.qty, 0), left = skus.reduce((a, s) => a + s.left, 0);
+    const total = skus.reduce((a, s) => a + s.qty, 0), left = skus.reduce((a, s) => a + s.left + (s.claimed || 0), 0);
     const pct = total ? Math.round((total - left) / total * 100) : 0;
     const oosN = skus.filter(s => s.left > 0 && oosOf(s)).length;
     const byDay = [0, 1, 2].map(d => { const ts = tasks.filter(t => t.day === d); const sum = (ty, f) => ts.filter(t => t.type === ty).reduce((a, t) => a + f(t), 0);
@@ -273,7 +314,7 @@ const views = {
     const doneT = { mk: 0, lq: 0, sys: 0 }; S.log.filter(l => l.day === todayKey()).forEach(l => { doneT[l.type] += l.type === 'lq' ? l.units : l.boxes; });
     const rank = s => { const t = first[s.sku]; return S.holds.includes(s.sku) ? 1e6 : t ? tasks.indexOf(t) : 9e5; };
     const rows = skus.filter(s => L.filter === 'all' || s.type === L.filter).sort((a, b) => rank(a) - rank(b));
-    const slot = s => S.holds.includes(s.sku) ? ['On hold', 'p-amb'] : s.left === 0 ? ['Done', 'p-grey'] : first[s.sku] ? [dayName(first[s.sku].day), first[s.sku].day === 0 ? 'p-mint' : first[s.sku].day === 1 ? 'p-blue' : 'p-grey'] : ['—', 'p-grey'];
+    const slot = s => S.holds.includes(s.sku) ? ['On hold', 'p-amb'] : s.left === 0 && s.claimed ? ['On the floor', 'p-mint'] : s.left === 0 ? ['Done', 'p-grey'] : first[s.sku] ? [dayName(first[s.sku].day), first[s.sku].day === 0 ? 'p-mint' : first[s.sku].day === 1 ? 'p-blue' : 'p-grey'] : ['—', 'p-grey'];
     return `<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div><h1>Prep queue</h1><p class="lead">What's done, what's left and the order the team sees. Move a SKU up, pin it to the top or put it on hold.</p></div>
       <div class="filters">${['all', 'mk', 'lq', 'sys'].map(f => `<button data-filter="${f}" aria-pressed="${L.filter === f}">${f === 'all' ? 'All' : TYPE[f]}</button>`).join('')}</div></div>
       <div class="kpis">
@@ -283,17 +324,25 @@ const views = {
         <div class="card kpi"><small>YOUR OVERRIDES</small><b>${S.pins.length} pinned · ${S.holds.length} on hold</b><button data-act="clear" style="border:0;background:none;color:var(--blue);padding:0;font-size:13px;text-decoration:underline">Clear all · back to auto order</button></div>
       </div>
       <div class="caps">Daily capacity: <label>Mini kits <input id="cap-mk" type="number" min="1" value="${S.cap.mk}"> boxes</label><label>Lacquers <input id="cap-lq" type="number" min="1" step="48" value="${S.cap.lq}"> units</label><label>System <input id="cap-sys" type="number" min="1" value="${S.cap.sys}"> boxes</label><span>(Mondays are lighter: lower these that morning.)</span><label>Counting transfers closed since <input id="set-start" type="date" style="width:auto" value="${esc(S.prepStart || '')}"></label></div>
+      ${setBanner(null)}
+      <div class="card" style="padding:14px 18px;margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:16px">On the floor now</b><span style="font-size:12.5px;color:var(--sub)">from Start prepping / hand-offs</span></div>
+        ${(() => { const live = (S.claims || []).filter(c => ['active', 'assigned', 'open'].includes(c.status));
+          if (!live.length) return '<p class="foot" style="margin:6px 0 0">Nobody has started a batch yet.</p>';
+          const tm = v => v ? new Date(v).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+          return '<div class="scroll"><table style="margin-top:6px"><thead><tr><th>Who</th><th>What</th><th>Boxes</th><th>Status</th></tr></thead><tbody>' + live.sort((a, b) => ({ active: 0, assigned: 1, open: 2 }[a.status] - { active: 0, assigned: 1, open: 2 }[b.status])).map(c => `<tr><td><b>${esc(c.who || '—')}</b></td><td>${esc(c.name)}<div class="mono">${esc(c.sku)}${c.set_boxes ? ` · set boxes ${esc(c.set_boxes)}` : ''}</div></td><td>${c.boxes} × ${n(c.per)}</td>
+            <td>${c.status === 'active' ? `<span class="pill p-mint">In progress since ${tm(c.started_at)}</span>` : c.status === 'assigned' ? `<span class="pill p-blue">Handed over by ${esc(c.from_who)}</span>` : `<span class="pill p-amb">Waiting for someone${c.from_who ? ` · from ${esc(c.from_who)}` : ''}</span>`}${c.open_units ? `<div class="mono">open box has ${c.open_units}/${c.per}</div>` : ''}</td></tr>`).join('') + '</tbody></table></div>'; })()}
+      </div>
       <div class="days">${byDay.map((d, i) => `<div class="card day ${i === 0 ? 'now' : ''}"><header><b>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : ''} ${i < 2 ? '· ' : ''}${dayFull(i)}</b><span class="cap">${d.skus} SKUs</span></header>
         <div class="row"><span>Mini kits</span><b>${i === 0 ? `${doneT.mk} done + ` : ''}${d.mk} boxes</b></div>
         <div class="row"><span>Lacquers</span><b>${i === 0 ? `${n(doneT.lq)} done + ` : ''}${n(d.lq)} units</b></div>
         <div class="row"><span>System items</span><b>${i === 0 ? `${doneT.sys} done + ` : ''}${d.sys} boxes</b></div></div>`).join('')}</div>
       <div class="card scroll"><table><thead><tr><th>#</th><th>SKU</th><th>Type</th><th>Amazon days left</th><th>Prepped / total</th><th>Next batch</th><th>Slotted</th><th>Priority</th></tr></thead><tbody>
       ${rows.map((s, i) => { const t = first[s.sku], held = S.holds.includes(s.sku), pinned = S.pins.includes(s.sku); const [sl, sc] = slot(s); const d = daysOf(s);
-        const p = s.qty ? Math.round((s.qty - s.left) / s.qty * 100) : 0;
+        const dn = s.qty - s.left - (s.claimed || 0); const p = s.qty ? Math.round(dn / s.qty * 100) : 0;
         return `<tr class="${pinned ? 'pin' : ''} ${held ? 'hold' : ''}"><td>${held ? '—' : i + 1}</td><td><b style="font-size:14px">${esc(s.name)}</b><div class="mono">${esc(s.sku)} · ${esc(s.tr)}</div></td><td>${TYPE[s.type]}</td>
           <td style="font-weight:700;color:${oosOf(s) ? 'var(--red)' : d < 15 ? 'var(--amb)' : 'inherit'}">${oosOf(s) ? 'OOS · 0 inbound' : Math.round(d) + (Math.round(d) === 1 ? ' day' : ' days')}</td>
-          <td style="min-width:150px"><div class="bar"><i style="width:${p}%"></i></div><span class="mono">${n(s.qty - s.left)} / ${n(s.qty)}</span></td>
-          <td>${s.left === 0 ? 'Done' : held ? 'On hold' : t ? batchTxt(t) : '—'}</td><td><span class="pill ${sc}">${sl}</span></td>
+          <td style="min-width:150px"><div class="bar"><i style="width:${p}%"></i></div><span class="mono">${n(dn)} / ${n(s.qty)}${s.claimed ? ` · ${n(s.claimed)} on the floor` : ''}</span></td>
+          <td>${s.left === 0 && s.claimed ? 'In progress' : s.left === 0 ? 'Done' : held ? 'On hold' : t ? batchTxt(t) : '—'}</td><td><span class="pill ${sc}">${sl}</span></td>
           <td><div class="ctl"><button data-up="${esc(s.sku)}" aria-label="Move up">▲</button><button data-down="${esc(s.sku)}" aria-label="Move down">▼</button>
             <button data-pin="${esc(s.sku)}" class="${pinned ? 'on' : ''}">${pinned ? 'Pinned' : 'Pin to top'}</button><button data-hold="${esc(s.sku)}" class="${held ? 'hold' : ''}">${held ? 'Release' : 'Hold'}</button></div></td></tr>`; }).join('')}
       </tbody></table></div>
@@ -305,7 +354,7 @@ const views = {
     const people = S.STAFF.map(p => { const mine = today.filter(l => l.who === p.name); const val = p.type === 'lq' ? mine.reduce((a, l) => a + l.units, 0) : mine.reduce((a, l) => a + l.boxes, 0);
       return { ...p, val, tgt: S.target[p.type] || 0, unit: UNIT[p.type] }; });
     const trs = [...new Set(Object.values(S.skus).map(s => s.tr))].map(tr => { const ss = Object.values(S.skus).filter(s => s.tr === tr);
-      const tot = ss.reduce((a, s) => a + s.qty, 0), dn = ss.reduce((a, s) => a + s.qty - s.left, 0); return { tr, tot, dn, skus: ss.length, open: ss.filter(s => s.left > 0).length }; });
+      const tot = ss.reduce((a, s) => a + s.qty, 0), dn = ss.reduce((a, s) => a + s.qty - s.left - (s.claimed || 0), 0); return { tr, tot, dn, skus: ss.length, open: ss.filter(s => s.left + (s.claimed || 0) > 0).length }; });
     return `<h1>Progress</h1><p class="lead">Output per person today against the daily target, and how far each transfer request has gotten.</p>
       <div class="pgrid"><div class="card" style="padding:18px"><h3 style="margin:0 0 6px;font-size:16px">Today by person</h3>
         ${people.map(p => { const pc = p.tgt ? Math.min(100, Math.round(p.val / p.tgt * 100)) : 0; return `<div class="prow"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span>
@@ -314,17 +363,22 @@ const views = {
       <div class="card" style="padding:18px"><h3 style="margin:0 0 6px;font-size:16px">Transfer requests</h3>
         ${trs.map(t => { const pc = t.tot ? Math.round(t.dn / t.tot * 100) : 0; return `<div class="tline"><div style="display:flex;justify-content:space-between"><b>${esc(t.tr)}</b><b>${pc}%</b></div>
           <div style="color:var(--sub);font-size:13px">${n(t.dn)} of ${n(t.tot)} units · ${t.open} of ${t.skus} SKUs still open</div><div class="bar"><i style="width:${pc}%"></i></div></div>`; }).join('')}
+        <h3 style="margin:18px 0 6px;font-size:16px">Hand-offs today</h3>
+        ${(S.claims || []).filter(c => c.status === 'handed' && String(c.ended_at).slice(0, 10) === new Date().toISOString().slice(0, 10)).map(c => `<div class="tline" style="padding:8px 0"><b>${esc(c.who)}</b> → <b>${esc(c.to_who)}</b> · ${esc(c.name)} · finished ${c.done_boxes} of ${c.boxes} box${c.boxes > 1 ? 'es' : ''}${c.open_units ? ` + ${c.open_units} units in the open box` : ''}</div>`).join('') || '<p class="foot">No hand-offs today.</p>'}
         <h3 style="margin:18px 0 6px;font-size:16px">Latest boxes</h3>
         ${S.log.slice(-6).reverse().map(l => `<div class="tline" style="padding:8px 0"><b>${esc(l.who)}</b> · ${esc(l.name)} · ${l.boxes} × ${n(l.per)} <span style="color:var(--sub);font-size:12.5px">· ${esc(l.time)}</span></div>`).join('') || '<p class="foot">No boxes marked done yet.</p>'}</div></div>`;
   },
 
   eod() {
     const rows = []; let box = 0;
-    S.log.filter(l => l.day === todayKey()).forEach(l => (l.mixed || [{ sku: l.sku, name: l.name, units: l.per }]).length > 1
+    const { ship, held } = shipLogs();
+    const heldHtml = held.length ? `<div class="card" style="padding:14px 18px;margin-bottom:14px;border:2px solid var(--red)"><b style="color:var(--red)">Hold — don't ship these today</b><p class="foot" style="margin:4px 0 8px">Boxes from 5-box sets that aren't finished. They stay in the set-hold area and are added to this list the day the set is complete.</p>
+      ${held.map(l => `<div class="tline" style="padding:6px 0">${esc(l.name)} · ${l.boxes} × ${n(l.per)} · ${esc(l.who)}</div>`).join('')}</div>` : '';
+    ship.forEach(l => (l.mixed || [{ sku: l.sku, name: l.name, units: l.per }]).length > 1
       ? rows.push({ box: ++box, sku: l.mixed.map(m => m.sku).join(' + '), fn: l.mixed.map(m => fnsku(m.sku)).join(' + '), name: 'Mixed: ' + l.mixed.map(m => `${m.name} × ${m.units}`).join(', '), per: l.units, boxes: 1, dims: l.dims, who: l.who })
       : rows.push({ box: (box += l.boxes) - l.boxes + 1, last: box, sku: l.sku, fn: fnsku(l.sku) || "missing", name: l.name, per: l.per, boxes: l.boxes, dims: l.dims, who: l.who }));
     const units = rows.reduce((a, r) => a + r.per * r.boxes, 0);
-    return `<h1>Today's finished boxes</h1><p class="lead">Fills in each time a box is marked done. At the end of the day Del copies this into Amazon's inbound upload file and prints the FBA box labels in one batch.</p>
+    return `<h1>Today's finished boxes</h1><p class="lead">Fills in each time a box is marked done. At the end of the day Del copies this into Amazon's inbound upload file and prints the FBA box labels in one batch.</p>${heldHtml}
       <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="card kpi dark"><small>BOXES</small><b>${box}</b></div><div class="card kpi"><small>UNITS</small><b>${n(units)}</b></div><div class="card kpi"><small>SKUS</small><b>${new Set(rows.map(r => r.sku)).size}</b></div></div>
       <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="copy" data-act="copy">Copy for the upload file</button>&nbsp;<button class="copy" data-act="csv" style="background:var(--card);border:1px solid var(--line);color:var(--ink)">Download CSV</button></div>
       <div class="card scroll"><table><thead><tr><th>Box #</th><th>SKU</th><th>FNSKU</th><th>Product</th><th>Units / box</th><th>Boxes</th><th>Box size</th><th>Weight</th><th>Prepped by</th></tr></thead><tbody>
@@ -350,8 +404,8 @@ addEventListener('hashchange', render);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = b.dataset.v; });
 $('reset').addEventListener('click', () => { load(); toast('Refreshed'); });
 
-function findTask(id) { return plan().find(t => t.id === id); }
-let labelTask = null;
+function findTask(id) { return findItem(id); }
+let labelTask = null, pendingStart = null, pendingHand = null;
 function showLabels(t) {
   labelTask = t; const lines = t.mixed || [{ sku: t.sku, name: t.name, units: t.per }];
   const missing = lines.filter(l => !fnsku(l.sku)).map(l => l.sku);
@@ -382,6 +436,8 @@ function printLabels(t) {
   return true;
 }
 
+document.addEventListener('submit', e => { if (e.target.id === 'hoForm' && pendingHand) { e.preventDefault(); const t = pendingHand; pendingHand = null; $('labModal').classList.remove('on');
+    act({ action: 'handoff', demo: !!S.demo, claim_id: t.claim_id, who: L.who, boxes_done: Number($('hoBoxes').value) || 0, open_units: Number($('hoUnits').value) || 0, to: $('hoTo').value }, 'Handed off — thanks!'); return; } });
 document.addEventListener('submit', e => { if (e.target.id === 'passForm') { e.preventDefault(); L.pass = $('pass').value.trim(); saveLocal(); S = null; render(); load(); } });
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
@@ -398,15 +454,40 @@ document.addEventListener('click', e => {
   if (a === 'close') $('labModal').classList.remove('on');
   if (a === 'sent' && labelTask) { if (printLabels(labelTask)) { L.printed = labelTask.id; saveLocal(); } $('labModal').classList.remove('on'); render(); }
   if (a === 'undo') act({ action: 'undo', task_id: b.dataset.id }, 'Last box removed');
-  if (a === 'done') {
+  if (a === 'start') {
     const t = findTask(b.dataset.id); if (!t) return;
-    if (L.printed !== t.id) { toast('Print the labels for this batch first'); return; }
+    if (t.claim) return act({ action: 'startClaim', demo: !!S.demo, claim_id: t.claim_id, who: L.who }, 'Started — Ashley can see you\'re on it');
+    const task = { id: t.id, sku: t.sku, name: t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name, type: t.type, units: t.units, boxes: t.boxes, per: t.per, dims: t.dims, set: !!t.set, lines: t.mixed && t.mixed.length > 1 ? t.mixed : null };
+    if (!t.set) return act({ action: 'start', demo: !!S.demo, who: L.who, task }, 'Started — Ashley can see you\'re on it');
+    pendingStart = task;
+    $('labBox').innerHTML = `<h3 id="labTitle">Start the 5-box set</h3><p style="color:var(--sub);margin:0 0 14px">${esc(t.name)} · 5 boxes of 192 · all 5 ship to Amazon together. If it's too much for one day, take part and leave the rest for a teammate. Their boxes show at the top of their list.</p>
+      <div style="display:grid;gap:10px">${[5, 3, 2].map(k => `<button class="btn ${k === 5 ? 'go' : 'ghost'}" data-act="takeset" data-take="${k}">${k === 5 ? 'Take all 5 boxes' : `Take ${k} boxes · leave ${5 - k} for a teammate`}</button>`).join('')}
+      <button class="btn ghost" data-act="close" style="border-color:var(--line)">Cancel</button></div>`;
+    $('labModal').classList.add('on');
+  }
+  if (a === 'takeset' && pendingStart) { $('labModal').classList.remove('on'); act({ action: 'start', demo: !!S.demo, who: L.who, task: pendingStart, take: Number(b.dataset.take) }, 'Started — Ashley can see you\'re on it'); pendingStart = null; }
+  if (a === 'done') {
+    const t = findTask(b.dataset.id); if (!t || !t.claim) return;
     L.printed = null; saveLocal();
-    act({ action: 'done', demo: !!S.demo, who: L.who, task: { id: t.id, sku: t.sku, name: t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name, type: t.type, units: t.units, boxes: t.boxes, per: t.per, dims: t.dims, lines: t.mixed && t.mixed.length > 1 ? t.mixed : null } },
-      `Logged: ${t.boxes} × ${n(t.per)} · added to today's FBA upload list`);
+    act({ action: 'doneClaim', demo: !!S.demo, claim_id: t.claim_id, who: L.who }, `Logged: ${t.boxes} × ${n(t.per)} · added to today's FBA upload list`);
+  }
+  if (a === 'release') { const t = findTask(b.dataset.id); if (t && t.claim) act({ action: 'release', demo: !!S.demo, claim_id: t.claim_id, who: L.who }, 'Put back on the list'); }
+  if (a === 'eod') {
+    const t = findTask(b.dataset.id); if (!t || !t.claim) return;
+    const me = S.STAFF.find(p => p.name === L.who) || {};
+    const mates = S.STAFF.filter(p => p.name !== L.who && p.type === me.type).concat(S.STAFF.filter(p => p.name !== L.who && p.type !== me.type));
+    $('labBox').innerHTML = `<h3 id="labTitle">End of day · hand off</h3><p style="color:var(--sub);margin:0 0 14px">${esc(t.name)} · ${t.boxes} box${t.boxes > 1 ? 'es' : ''} of ${n(t.per)}. Count what you finished: you get credit for that, and the rest goes to whoever you pick.</p>
+      <form id="hoForm" style="display:grid;gap:12px">
+        <label style="display:grid;gap:4px;font-weight:600">Boxes fully finished and closed<input id="hoBoxes" type="number" min="0" max="${Math.max(0, t.boxes - 1)}" value="0" style="font-size:18px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"></label>
+        <label style="display:grid;gap:4px;font-weight:600">Units already bagged + labeled in the open box<input id="hoUnits" type="number" min="0" max="${t.per - 1}" value="0" style="font-size:18px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"></label>
+        <label style="display:grid;gap:4px;font-weight:600">Hand the rest to<select id="hoTo" style="font-size:17px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"><option value="">Anyone on ${TYPE[me.type] || 'this'} (first to start it)</option>${mates.map(p => `<option value="${esc(p.name)}">${esc(p.name)} · ${TYPE[p.type]}</option>`).join('')}</select></label>
+        ${t.set_id ? '<div class="qa" style="background:var(--redbg);color:var(--red)">Part of a 5-box set: put your finished boxes in the set-hold area. They ship only when all 5 are done.</div>' : ''}
+        <div class="acts"><button type="button" class="btn ghost" data-act="close">Cancel</button><button class="btn go" type="submit">Hand off</button></div>
+      </form>`;
+    pendingHand = t; $('labModal').classList.add('on');
   }
   if (a === 'copy' || a === 'csv') {
-    const rows = S.log.filter(l => l.day === todayKey()).map(l => [l.sku, fnsku(l.sku), l.name, l.per, l.boxes, l.dims, l.who]);
+    const rows = shipLogs().ship.map(l => [l.sku, fnsku(l.sku), l.name, l.per, l.boxes, l.dims, l.who]);
     const head = ['SKU', 'FNSKU', 'Product', 'Units per box', 'Boxes', 'Box size', 'Prepped by'];
     if (a === 'copy') navigator.clipboard.writeText([head, ...rows].map(r => r.join('\t')).join('\n')).then(() => toast('Copied, paste into the upload file'), () => toast('Copy was blocked by the browser'));
     else { const csv = [head, ...rows].map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');

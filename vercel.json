@@ -1,3 +1,6 @@
 {
-  "cleanUrls": true
+  "cleanUrls": true,
+  "crons": [
+    { "path": "/api/set-alert", "schedule": "5 20 * * 1-5" }
+  ]
 }

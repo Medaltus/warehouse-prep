@@ -10,9 +10,20 @@
  *   { action:'qty', sku, delta, by }      → adds/removes units left to prep
  *   { action:'clear', by }                → drops all pins, holds and moves
  *   { action:'settings', values:{cap_mk, cap_lq, cap_sys, target_*, prep_start, mk_dims} }
- *   { action:'staff', staff:[{name,type,note,active}] }
+ *   { action:'staff', staff:[{name,type,note,active,labels}] }
+ *
+ * Claims (who is working on what — tab prep_claims):
+ *   { action:'start', who, demo, task:{...}, take }   → claim a task and mark it in progress. For a 5 × 192 set,
+ *       take = boxes this person takes (1–5); the rest of the set becomes an "open" part any lacquer person can start.
+ *   { action:'startClaim', claim_id, who }            → start an open / handed-over claim
+ *   { action:'doneClaim', claim_id, who }             → boxes finished: logs to prep_log, claim done
+ *   { action:'handoff', claim_id, who, boxes_done, open_units, to }
+ *       → end of day / shift: finished boxes are logged to this person, the rest (incl. a partly filled box)
+ *         is handed to `to` (or left open for anyone of that type if `to` is empty)
+ *   { action:'release', claim_id, who }               → stop without finishing; goes back on the list
  */
 const { appendRows, replaceRows, readRows, getSheetsToken } = require('../lib/sheets');
+const crypto = require('crypto');
 const { ensureTabs, TR_SHEET_ID, TABS, DEFAULT_SETTINGS } = require('../lib/data');
 const { checkPasscode } = require('../lib/auth');
 
@@ -44,7 +55,86 @@ module.exports = async (req, res) => {
         const keep = rows.filter(r => r.task_id !== b.task_id);
         if (keep.length === rows.length) return res.status(404).json({ error: 'Not found' });
         await replaceRows(TR_SHEET_ID, 'prep_log', TABS.prep_log, keep.map(r => TABS.prep_log.map(h => r[h] ?? '')), tk);
+        const cid = (String(b.task_id).split('::')[1] || '').split('@')[0];
+        if (cid) { const H = TABS.prep_claims; const crows = (await readRows(TR_SHEET_ID, 'prep_claims')).map(r => H.map(h => r[h] ?? ''));
+          const c = crows.find(r => r[0] === cid); if (c && c[3] === 'done') { c[3] = 'active'; c[15] = ''; c[18] = ''; await replaceRows(TR_SHEET_ID, 'prep_claims', H, crows, tk); } }
         return res.status(200).json({ ok: true });
+      }
+      case 'start': case 'startClaim': case 'doneClaim': case 'handoff': case 'release': {
+        const H = TABS.prep_claims;
+        const rows = (await readRows(TR_SHEET_ID, 'prep_claims')).map(r => H.map(h => r[h] ?? ''));
+        const col = Object.fromEntries(H.map((h, i) => [h, i]));
+        const find = id => rows.find(r => r[col.claim_id] === id);
+        const pre = b.demo ? 'DEMO' : '';
+        const newId = () => `${pre}C${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+        const mk = o => H.map(h => o[h] ?? '');
+        const who = clean(b.who, 40);
+        let out = { ok: true };
+
+        if (b.action === 'start') {
+          const t = b.task || {};
+          if (!t.sku || !(Number(t.units) > 0)) return res.status(400).json({ error: 'Missing task' });
+          if (rows.some(r => r[col.who] === who && r[col.status] === 'active')) return res.status(409).json({ error: 'You already have a box in progress. Finish or hand it off first.' });
+          const lines = Array.isArray(t.lines) && t.lines.length > 1 ? JSON.stringify(t.lines.map(l => ({ sku: clean(l.sku, 30), name: clean(l.name), units: Number(l.units) || 0 }))) : '';
+          const base = { created_at: now, sku: clean(t.sku, 30), name: clean(t.name), type: clean(t.type, 4), per: Number(t.per) || Number(t.units), dims: clean(t.dims, 20), lines };
+          if (t.set) {
+            const take = Math.max(1, Math.min(5, Math.round(Number(b.take) || 5)));
+            const setId = `${b.demo ? 'DEMO|' : ''}SET-${clean(t.sku, 30)}-${Date.now().toString(36)}`;
+            const id = newId();
+            rows.push(mk({ ...base, claim_id: id, who, status: 'active', units: take * 192, boxes: take, per: 192, set_id: setId, set_boxes: `1–${take} of 5`, started_at: now }));
+            if (take < 5) rows.push(mk({ ...base, claim_id: newId(), who: '', status: 'open', units: (5 - take) * 192, boxes: 5 - take, per: 192, set_id: setId,
+              set_boxes: `${take + 1}–5 of 5`, from_who: who, note: `Rest of ${who}'s 5-box set — ships together` }));
+            out.claim_id = id;
+          } else {
+            const id = newId();
+            rows.push(mk({ ...base, claim_id: id, who, status: 'active', units: Number(t.units), boxes: Number(t.boxes) || 1, started_at: now }));
+            out.claim_id = id;
+          }
+        } else {
+          const r = find(b.claim_id);
+          if (!r) return res.status(404).json({ error: 'That task is no longer there. Refresh.' });
+          if (b.action === 'startClaim') {
+            if (!['open', 'assigned'].includes(r[col.status])) return res.status(409).json({ error: 'Someone already started this one.' });
+            if (rows.some(x => x[col.who] === who && x[col.status] === 'active')) return res.status(409).json({ error: 'You already have a box in progress. Finish or hand it off first.' });
+            r[col.who] = who; r[col.status] = 'active'; r[col.started_at] = now;
+          }
+          if (b.action === 'doneClaim' || b.action === 'handoff') {
+            if (r[col.status] !== 'active') return res.status(409).json({ error: 'This task is not in progress.' });
+            const per = Number(r[col.per]) || 0, boxes = Number(r[col.boxes]) || 1;
+            const doneBoxes = b.action === 'doneClaim' ? boxes : Math.max(0, Math.min(boxes, Math.round(Number(b.boxes_done) || 0)));
+            const openUnits = b.action === 'doneClaim' ? 0 : Math.max(0, Math.min(per - 1, Math.round(Number(b.open_units) || 0)));
+            const logId = `${b.demo ? 'DEMO|' : ''}${r[col.set_id] || 'T'}::${r[col.claim_id]}@${Date.now()}`;
+            if (doneBoxes > 0) {
+              const lines = r[col.lines] && doneBoxes === boxes ? r[col.lines] : '';
+              await appendRows(TR_SHEET_ID, 'prep_log', [[now, nyDay(), who, logId, r[col.sku], r[col.name], r[col.type],
+                b.action === 'doneClaim' ? Number(r[col.units]) : doneBoxes * per, doneBoxes, per, r[col.dims], lines]], tk);
+              await appendRows(TR_SHEET_ID, 'prep_overrides', [['pin', r[col.sku], 'off', 'auto', now]], tk);
+            }
+            r[col.ended_at] = now; r[col.done_boxes] = doneBoxes;
+            if (b.action === 'doneClaim' || doneBoxes === boxes) { r[col.status] = 'done'; }
+            else {
+              const to = clean(b.to, 40);
+              r[col.status] = 'handed'; r[col.open_units] = openUnits; r[col.to_who] = to || 'anyone';
+              const left = boxes - doneBoxes;
+              rows.push(mk({ claim_id: newId(), created_at: now, who: to, status: to ? 'assigned' : 'open', sku: r[col.sku], name: r[col.name], type: r[col.type],
+                units: left * per, boxes: left, per, dims: r[col.dims], lines: r[col.lines], set_id: r[col.set_id],
+                set_boxes: r[col.set_boxes] ? `${left} box${left > 1 ? 'es' : ''} left of ${r[col.set_boxes]}` : '', from_who: who,
+                note: openUnits ? `Handed over by ${who}: open box already has ${openUnits} of ${per} units` : `Handed over by ${who}`, open_units: openUnits }));
+            }
+            out.logged_boxes = doneBoxes;
+          }
+          if (b.action === 'release') {
+            if (r[col.status] !== 'active') return res.status(409).json({ error: 'This task is not in progress.' });
+            r[col.ended_at] = now;
+            if (r[col.set_id] || r[col.from_who]) { r[col.status] = 'open'; r[col.who] = ''; r[col.started_at] = ''; } // set parts / handed-over work stay visible
+            else r[col.status] = 'released';
+          }
+        }
+        // keep the tab small: drop finished history older than 14 days
+        const cutoff = new Date(Date.now() - 14 * 864e5).toISOString();
+        const keep = rows.filter(r => ['active', 'assigned', 'open'].includes(r[col.status]) || String(r[col.ended_at] || r[col.created_at]) >= cutoff);
+        await replaceRows(TR_SHEET_ID, 'prep_claims', H, keep, tk);
+        return res.status(200).json(out);
       }
       case 'pin': case 'hold':
         await appendRows(TR_SHEET_ID, 'prep_overrides', [[b.action, clean(b.sku, 30), b.on ? 'on' : 'off', clean(b.by, 40), now]], tk);
@@ -70,7 +160,7 @@ module.exports = async (req, res) => {
         return res.status(200).json({ ok: true });
       }
       case 'staff': {
-        const list = (b.staff || []).filter(s => s && s.name).map(s => [clean(s.name, 40), ['mk', 'lq', 'sys'].includes(s.type) ? s.type : 'lq', clean(s.note, 60), s.active === false ? 'no' : 'yes']);
+        const list = (b.staff || []).filter(s => s && s.name).map(s => [clean(s.name, 40), ['mk', 'lq', 'sys'].includes(s.type) ? s.type : 'lq', clean(s.note, 60), s.active === false ? 'no' : 'yes', s.labels === false ? 'no' : 'yes']);
         await replaceRows(TR_SHEET_ID, 'prep_staff', TABS.prep_staff, list, tk);
         return res.status(200).json({ ok: true });
       }

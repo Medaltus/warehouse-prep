@@ -20,7 +20,16 @@ Same sources as the VB Cosmetics dashboard (Medaltus/VB-Cosmetics-Dashboard):
 | Names + product type | Master SKU List (Medaltus Product Name, Category) |
 
 This app writes its own tabs in the Transfer Requests sheet (created on first run):
-`prep_log` (every box marked done), `prep_overrides` (pins, holds, moves), `prep_settings` (capacity, targets, `prep_start`, `mk_dims`), `prep_staff` (name, type `mk`/`lq`/`sys`, note, active).
+`prep_log` (every box marked done), `prep_overrides` (pins, holds, moves), `prep_settings` (capacity, targets, `prep_start`, `mk_dims`), `prep_staff` (name, type `mk`/`lq`/`sys`, note, active, labels = `no` hides Print labels for that person), `prep_claims` (who is working on what).
+
+## Station flow
+
+Print labels (optional) → **Start prepping** (claims the batch; Ashley sees it under "On the floor now") → **Mark done**.
+**End of day · hand off**: enter finished boxes + units already in the open box; finished boxes are credited to that person, the rest goes to a teammate (or anyone on that product type). **Put back on the list** releases it.
+
+## 5-box sets (5 × 192 of one SKU, ship together)
+
+On Start, a person can take all 5, or 3 or 2 and leave the rest as an open set part at the top of every lacquer list. Set boxes are held off Del's end-of-day list until all 5 are done; then all 5 appear that day. Weekdays 3:05 PM ET, `api/set-alert` emails `SET_ALERT_TO` about any unfinished set (move finished boxes to the set-hold area).
 
 ## Priority and box rules
 
@@ -35,5 +44,8 @@ This app writes its own tabs in the Transfer Requests sheet (created on first ru
 | `GOOGLE_WRITER_3_CLIENT_EMAIL` | same as the VB Cosmetics dashboard project |
 | `GOOGLE_WRITER_3_PRIVATE_KEY` | same as the VB Cosmetics dashboard project |
 | `FBA_PREP_PASSCODE` | the station passcode (entered once per iPad/computer) |
+| `RESEND_API_KEY` | for the unfinished-set email (same key as the VBC dashboard's) |
+| `SET_ALERT_TO` | comma-separated emails for the unfinished-set alert |
+| `CRON_SECRET` | optional; protects the cron endpoint |
 
 No build step and no dependencies. Framework preset: Other.
