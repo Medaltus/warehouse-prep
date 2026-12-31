@@ -60,6 +60,7 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
 .ck li.done{opacity:.65}.ck li.done i{background:var(--green);color:var(--navy)}.ck li.wait,.ck li.later{opacity:.75}
 .ck li.now{background:var(--mint);border:2px solid var(--green);padding:16px}.ck li.now b{font-size:20px}.ck li.now i{background:var(--navy);color:#fff}.ck li.now .btn{margin-top:10px;justify-self:start;min-width:220px}
 .ck li.now.red{background:var(--redbg);border-color:var(--red)}.ck li.now.red i{background:var(--red)}.ck li em{font-style:normal;font-weight:800;color:var(--red)}
+.p-ord{background:var(--navy);color:#fff}:root[data-theme=dark] .p-ord{background:#2B3F73}.prow2{display:flex;flex-wrap:wrap;gap:4px}
 .ck-all{background:var(--ambbg);color:var(--amb);border:2px solid var(--amb);border-radius:14px;padding:14px 18px;margin-bottom:14px;font-size:16px}.ck-all b{font-size:20px}
 </style>
 <main id="app"></main>
@@ -350,7 +351,17 @@ const halfDay = () => new Date().getHours() < 12 ? 'am' : 'pm';
 const schedOf = name => ((S.schedule && S.schedule.people) || []).find(p => normN(p.name) === normN(name));
 // the pill under someone's name = their FBA PREP/NOTES cell on today's schedule, without the "FBA:" prefix
 const noteOf = name => { const sc = schedOf(name); return sc && sc.note ? sc.note.replace(/^\s*FBA\s*:\s*/i, '').trim() : ''; };
-const notePill = name => { const t = noteOf(name); return t ? `<span class="pill p-blue">${esc(t)}</span>` : ''; };
+// FBA prep pills: one per category in the notes cell, each category its own color
+const catClass = t => /lacquer/i.test(t) ? 'p-red' : /mini/i.test(t) ? 'p-blue' : /nail prep/i.test(t) ? 'p-amb' : /system|base|top coat/i.test(t) && !/basecamp/i.test(t) ? 'p-mint' : 'p-grey';
+const notePill = name => noteOf(name).split(',').map(x => x.trim()).filter(Boolean).map(t => `<span class="pill ${catClass(t)}">${esc(t)}</span>`).join('');
+// order pills: today's station roles (this half of the day), stations with the same role grouped
+function orderPills(name) {
+  const sc = schedOf(name); if (!sc) return '';
+  const h = halfDay(), by = {};
+  Object.entries(sc.stations || {}).forEach(([k, r]) => { const role = r[h]; if (role && role !== 'other') (by[role] = by[role] || []).push(k); });
+  const label = { pull: 'Pull', pack: 'Pack' };
+  return ['pull', 'pack', 'pro'].filter(r => by[r]).map(r => `<span class="pill p-ord">${r === 'pro' ? 'PRO orders' : `Station ${by[r].join(', ')} · ${label[r]}`}</span>`).join('');
+}
 const ssOk = () => S.orders && S.orders.connected && !S.orders.error;
 function stationsToday() {
   const h = halfDay(), out = {}, pro = [];
@@ -438,7 +449,7 @@ function currentStep(name) {
 const views = {
   station() {
     if (!L.who || !allPeople().some(p => p.name === L.who)) return `<h1>Who are you?</h1><p class="lead">Tap your name to see today's list.</p>
-      <div class="who">${allPeople().map(p => { const act = activeOf(p.name); const step = currentStep(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b>${notePill(p.name)}<small>${act ? `Prepping: ${esc(act.name)}` : esc(step !== '—' && step !== (schedOf(p.name) || {}).note ? step : '')}</small></button>`; }).join('')}</div>`;
+      <div class="who">${allPeople().map(p => { const o = orderPills(p.name), f = notePill(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b>${o ? `<span class="prow2">${o}</span>` : ''}${f ? `<span class="prow2">${f}</span>` : ''}${!o && !f ? '<small>Not on today\'s schedule</small>' : ''}</button>`; }).join('')}</div>`;
     const me = S.STAFF.find(p => p.name === L.who);
     const swBtn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     if (!me) { // on today's schedule for orders only (no FBA prep type)
