@@ -242,9 +242,10 @@ const dayName = d => { const iso = workdayAt(d); if (iso === todayKey()) return 
   return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); };
 const dayFull = d => new Date(workdayAt(d) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
 const dl = d => { const r = Math.round(d); return r + (r === 1 ? ' day' : ' days'); };
-const flagOf = t => t.oos ? ['Out of stock', 'p-red'] : t.days < 4 ? [`${dl(t.days)} left`, 'p-red'] : t.days < 15 ? [`${dl(t.days)} left`, 'p-amb'] : [`${dl(t.days)} left`, 'p-grey'];
+// staff never see days of stock (it reads as "no rush"): just out of stock or low stock on Amazon
+const flagOf = t => t.oos ? ['Out of stock on Amazon', 'p-red'] : ['Low stock on Amazon', 'p-red'];
 const batchTxt = t => (t.set || t.set_id) && t.boxes === 1 ? 'Set box of 192' : t.set ? '5 × 192 set' : t.mixed && t.mixed.length > 1 ? `Mixed box (${n(t.units)})` : `${t.boxes} box${t.boxes > 1 ? 'es' : ''} of ${t.per}`;
-const whyOf = t => t.pinned ? 'pinned by Ashley' : t.oos ? 'out of stock on Amazon, nothing inbound' : `${dl(t.days)} left on Amazon (incl. inbound)`;
+const whyOf = t => t.pinned ? 'Ashley put this first' : t.oos ? 'out of stock on Amazon' : 'low stock on Amazon';
 
 // ---------- claims (who is working on what) ----------
 const claimItem = c => { const sk = S.skus[c.sku] || {};
@@ -495,7 +496,7 @@ const views = {
       ${actions}
       <div class="why">${t.active ? 'Others won\'t get this while you\'re on it.' : `Why first: ${whyOf(t)}`}</div></div>
       <div class="card after"><h3>AFTER THIS · ${TYPE[me.type].toUpperCase()}</h3><ul>${queue.slice(1, 7).map(x => { const [f, c] = flagOf(x);
-        return `<li><div><div class="n">${esc(x.mixed && x.mixed.length > 1 ? 'Mixed lacquer box' : x.name)}</div><div class="s">${esc(x.sku)} · ${n(x.units)} units${x.set_boxes ? ` · set ${esc(x.set_boxes)}` : ''}${x.status === 'assigned' ? ' · handed to you' : ''}${x.eta ? ` · done ~${hmTxt(x.eta)}` : ''}</div></div><div class="r">${batchTxt(x)}<div><span class="pill ${c}" style="font-size:11px;margin-top:3px">${f}</span></div></div></li>`; }).join('') || '<li><span class="s">Nothing else queued.</span></li>'}</ul>
+        return `<li><div><div class="n">${esc(x.mixed && x.mixed.length > 1 ? 'Mixed lacquer box' : x.name)}</div><div class="s">${esc(x.sku)} · ${n(x.units)} units${x.set_boxes ? ` · set ${esc(x.set_boxes)}` : ''}${x.status === 'assigned' ? ' · handed to you' : ''}</div></div><div class="r">${batchTxt(x)}<div><span class="pill ${c}" style="font-size:11px;margin-top:3px">${f}</span></div></div></li>`; }).join('') || '<li><span class="s">Nothing else queued.</span></li>'}</ul>
       <p class="s" style="font-size:12.5px;color:var(--sub);margin:12px 0 0">The order updates as boxes are marked done, new transfers land or Ashley moves things.</p></div></div>`;
   },
 
