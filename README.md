@@ -7,7 +7,7 @@ Medaltus warehouse FBA prep stations for VB Cosmetics / Dazzle Dry.
 - FBA prep on the checklist: staff tap their name and get the next batch for their product type (box count, box size, QA count), print 2x1 labels (box labels + FNSKU stickers) on the Zebra ZP 450, and mark boxes done.
 - **Ashley · queue** (`#queue`): everything left on closed transfer requests, in priority order, slotted into Today / Tomorrow / later by daily capacity. Move up/down, pin, hold.
 - **Progress** (`#progress`): output per person today vs target, and progress per transfer request.
-- **Del · end of day** (`#eod`): today's finished boxes for Amazon's inbound upload file (copy or CSV).
+- **Del · end of day** (`#eod`): the day's finished boxes, plus **Download Amazon upload file** — Amazon's Send to Amazon template (`amazon-upload-template.xlsx`, case pack + expiration version) filled with Merchant SKU, total quantity and the expiration date (prep_settings `exp_date`, default 01/01/2029; Del can change it on the page).
 
 ## Where the data comes from
 

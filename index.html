@@ -622,11 +622,11 @@ const views = {
     const units = rows.reduce((a, r) => a + r.per * r.boxes, 0);
     return `<h1>FBA boxes to ship</h1><p class="lead">Fills in each time a box is marked done. Del copies this into Amazon's inbound upload file, prints the FBA box labels and locks the list for the UPS pickup.</p>${tabs}${lockCard}${heldHtml}
       <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="card kpi dark"><small>BOXES</small><b>${box}</b></div><div class="card kpi"><small>UNITS</small><b>${n(units)}</b></div><div class="card kpi"><small>SKUS</small><b>${new Set(rows.map(r => r.sku)).size}</b></div></div>
-      <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="copy" data-act="copy">Copy for the upload file</button>&nbsp;<button class="copy" data-act="csv" style="background:var(--card);border:1px solid var(--line);color:var(--ink)">Download CSV</button></div>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><label style="margin-right:auto;font-size:14px;color:var(--sub);display:flex;gap:8px;align-items:center">Expiration date on the file <input id="exp-date" value="${esc(S.expDate || '01/01/2029')}" placeholder="MM/DD/YYYY" style="width:120px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit"></label><button class="copy" data-act="amazon">Download Amazon upload file (.xlsx)</button>&nbsp;<button class="copy" data-act="csv" style="background:var(--card);border:1px solid var(--line);color:var(--ink)">Box list (CSV)</button></div>
       <div class="card scroll"><table><thead><tr><th>Box #</th><th>SKU</th><th>FNSKU</th><th>Product</th><th>Units / box</th><th>Boxes</th><th>Box size</th><th>Weight</th><th>Prepped by</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${r.last && r.last !== r.box ? `${r.box}–${r.last}` : r.box}</td><td class="mono">${esc(r.sku)}</td><td class="mono">${esc(r.fn)}</td><td>${esc(r.name)}</td><td>${n(r.per)}</td><td>${r.boxes}</td><td>${r.dims}</td><td style="color:var(--sub)">to add</td><td>${esc(r.who)}</td></tr>`).join('') || '<tr><td colspan="9" style="color:var(--sub);padding:20px">No boxes marked done today yet. Mark a box done on the prep station and it shows up here.</td></tr>'}
       </tbody></table></div>
-      <p class="foot">Column layout will be matched to Amazon's upload template once Ashley shares it; box weights fill in from the standard weights per box size.</p>`;
+      <p class="foot">The Amazon upload file matches the one the team uploaded on 12/30: Merchant SKU, total quantity and expiration date for each SKU on this list (mixed boxes are split by SKU). Upload it in Send to Amazon.</p>`;
   },
 };
 
@@ -743,6 +743,7 @@ document.addEventListener('click', e => {
       </form>`;
     pendingHand = t; $('labModal').classList.add('on');
   }
+  if (a === 'amazon') amazonFile(L.eodDay === 'next' ? nextWorkday(todayKey()) : todayKey());
   if (a === 'copy' || a === 'csv') {
     const rows = shipLogs(L.eodDay === 'next' ? nextWorkday(todayKey()) : todayKey()).ship.map(l => [l.sku, fnsku(l.sku), l.name, l.per, l.boxes, l.dims, l.who]);
     const head = ['SKU', 'FNSKU', 'Product', 'Units per box', 'Boxes', 'Box size', 'Prepped by'];
@@ -751,7 +752,33 @@ document.addEventListener('click', e => {
       const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); el.download = `FBA boxes ${todayKey()}.csv`; el.click(); }
   }
 });
+// Amazon "Send to Amazon" upload file (ManifestFileUpload template, case pack + expiration columns), filled the way
+// the team uploads it: one row per Merchant SKU with the total quantity and the expiration date; box columns left blank.
+let excelJs = null;
+const loadExcelJs = () => excelJs || (excelJs = new Promise((ok, no) => { const sc = document.createElement('script');
+  sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; sc.onload = () => ok(window.ExcelJS); sc.onerror = () => { excelJs = null; no(new Error('Could not load the Excel tool')); }; document.head.appendChild(sc); }));
+async function amazonFile(day) {
+  const qty = new Map();
+  shipLogs(day).ship.forEach(l => (l.mixed || [{ sku: l.sku, units: l.units }]).forEach(x => qty.set(x.sku, (qty.get(x.sku) || 0) + Number(x.units || 0))));
+  if (!qty.size) { toast('No boxes on this list yet'); return; }
+  const m = String(S.expDate || '01/01/2029').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) { toast('Expiration date must look like 01/01/2029'); return; }
+  try {
+    const [X, buf] = await Promise.all([loadExcelJs(), fetch('/amazon-upload-template.xlsx').then(r => { if (!r.ok) throw new Error('Template missing'); return r.arrayBuffer(); })]);
+    const wb = new X.Workbook(); await wb.xlsx.load(buf);
+    const ws = wb.getWorksheet('Create workflow – template');
+    let r = 9;
+    [...qty.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([sku, units]) => {
+      ws.getCell(r, 1).value = sku; ws.getCell(r, 2).value = units;
+      const c = ws.getCell(r, 3); c.value = new Date(Date.UTC(+m[3], +m[1] - 1, +m[2])); c.numFmt = 'mm/dd/yyyy'; r++; });
+    const out = await wb.xlsx.writeBuffer();
+    const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    el.download = `Amazon FBA upload ${day}.xlsx`; el.click();
+    toast(`Downloaded: ${qty.size} SKUs, ${n([...qty.values()].reduce((a, b) => a + b, 0))} units`);
+  } catch (e) { toast('Could not build the file: ' + e.message); }
+}
 document.addEventListener('change', e => {
+  if (e.target.id === 'exp-date') { const v = e.target.value.trim(); if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)) { toast('Use MM/DD/YYYY, like 01/01/2029'); return; } act({ action: 'settings', values: { exp_date: v } }, 'Expiration date saved'); return; }
   if (e.target.dataset && e.target.dataset.shift) { act({ action: 'shift', name: e.target.dataset.shift, [e.target.dataset.k]: e.target.value }, 'Saved'); return; }
   const m = /^cap-(mk|lq|sys)$/.exec(e.target.id || '');
   if (m) act({ action: 'settings', values: { ['cap_' + m[1]]: String(Math.max(1, Number(e.target.value) || 1)) } }, 'Capacity saved');
