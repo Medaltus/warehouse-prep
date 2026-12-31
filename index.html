@@ -225,9 +225,9 @@ function plan() {
   return tasks;
 }
 
-const dayName = d => { if (d === 0) return 'Today'; if (d === 1) return 'Tomorrow'; const x = new Date(); x.setDate(x.getDate() + d);
-  return x.toLocaleDateString('en-US', { weekday: 'short' }); };
-const dayFull = d => { const x = new Date(); x.setDate(x.getDate() + d); return x.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); };
+const dayName = d => { const iso = workdayAt(d); if (iso === todayKey()) return 'Today'; if (iso === isoOf(new Date(Date.now() + 864e5))) return 'Tomorrow';
+  return new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); };
+const dayFull = d => new Date(workdayAt(d) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
 const dl = d => { const r = Math.round(d); return r + (r === 1 ? ' day' : ' days'); };
 const flagOf = t => t.oos ? ['Out of stock', 'p-red'] : t.days < 4 ? [`${dl(t.days)} left`, 'p-red'] : t.days < 15 ? [`${dl(t.days)} left`, 'p-amb'] : [`${dl(t.days)} left`, 'p-grey'];
 const batchTxt = t => (t.set || t.set_id) && t.boxes === 1 ? 'Set box of 192' : t.set ? '5 × 192 set' : t.mixed && t.mixed.length > 1 ? `Mixed box (${n(t.units)})` : `${t.boxes} box${t.boxes > 1 ? 'es' : ''} of ${t.per}`;
@@ -255,7 +255,8 @@ function minPerUnit(name, type, per) {
 const durMin = (it, name) => Math.max(5, (it.units - (it.open_units || 0)) * minPerUnit(name, it.type, it.per));
 function crew() {
   const now = Date.now();
-  return S.STAFF.filter(p => { const sh = S.shifts[p.name] || {}; return sh.on !== false && !sh.out_at && tsAt(sh.leaves_at) > now; })
+  const open = isWorkday(todayKey());
+  return S.STAFF.filter(p => { const sh = S.shifts[p.name] || {}; return (open ? sh.on !== false : sh.on_set === true) && !sh.out_at && tsAt(sh.leaves_at) > now; })
     .map(p => { const sh = S.shifts[p.name]; let free = Math.max(now, tsAt(sh.fba_from)); const act = activeOf(p.name);
       if (act) { const it = claimItem(act); free = Math.max(free, new Date(act.started_at).getTime() + durMin(it, p.name) * 60000, now + 5 * 60000); }
       return { ...p, free, end: tsAt(sh.leaves_at), load: [] }; });
@@ -303,7 +304,14 @@ function setBanner(me) {
   return lock + `<div class="qa" style="background:var(--redbg);color:var(--red);margin-bottom:14px"><b>5-box set${sets.length > 1 ? 's' : ''} not finished:</b> ${sets.map(st => `${esc(st.name)} — ${st.done} of 5 boxes done`).join(' · ')}. Finished set boxes go on <b>tomorrow's rack</b> until all 5 are done.</div>`;
 }
 // ship day: boxes finished after Del locks a day's list ship the next workday; a 5-box set ships on the day its 5th box is done
-const nextWorkday = d => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + 1); } while (x.getDay() === 0 || x.getDay() === 6); return x.toLocaleDateString('en-CA'); };
+// work calendar: closed on weekends (except Black Friday weekend) and on the holiday list from the server
+const isoOf = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+const bfWeekend = d => { const x = new Date(d + 'T12:00:00'); if (x.getMonth() !== 10) return false; const first = new Date(x.getFullYear(), 10, 1);
+  const thanks = 1 + ((4 - first.getDay() + 7) % 7) + 21; return x.getDate() === thanks + 2 || x.getDate() === thanks + 3; };
+const isWorkday = d => { const x = new Date(d + 'T12:00:00'); if ((S.closedDays || []).includes(d)) return false; if (x.getDay() === 0 || x.getDay() === 6) return bfWeekend(d); return true; };
+const nextWorkday = d => { const x = new Date(d + 'T12:00:00'); do { x.setDate(x.getDate() + 1); } while (!isWorkday(isoOf(x))); return isoOf(x); };
+// nth workday from today (0 = today if it's a workday, else the next one)
+const workdayAt = n => { let d = todayKey(); if (!isWorkday(d)) d = nextWorkday(d); for (let i = 0; i < n; i++) d = nextWorkday(d); return d; };
 const shipDayOf = (day, at) => { const lk = S.locks && S.locks[day]; return lk && new Date(at) > new Date(lk.at) ? nextWorkday(day) : day; };
 // Del's list for a ship day. Set boxes are held until all 5 are done.
 function shipLogs(day) {
@@ -327,7 +335,7 @@ const views = {
       <div class="who">${S.STAFF.map(p => { const act = activeOf(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span><small>${act ? `Prepping: ${esc(act.name)}` : esc(p.note)}</small></button>`; }).join('')}</div>`;
     const me = S.STAFF.find(p => p.name === L.who);
     const sh = S.shifts[me.name] || {};
-    const offCrew = sh.on === false || sh.out_at || tsAt(sh.leaves_at) <= Date.now();
+    const offCrew = !crew().some(p => p.name === me.name);
     const queue = offCrew && !activeOf(me.name) ? [] : myQueue(me);
     const doneToday = S.log.filter(l => l.day === todayKey() && l.who === me.name);
     const boxesToday = doneToday.reduce((a, l) => a + l.boxes, 0), unitsToday = doneToday.reduce((a, l) => a + l.units, 0);
@@ -335,7 +343,8 @@ const views = {
     const top = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
       <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)} · ${TYPE[me.type]} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}${!activeOf(me.name) && !offCrew ? `<button data-act="clockout" style="${btn}">Done for the day</button> ` : ''}<button data-act="switch" style="${btn}">Switch person</button></span></div>`;
     const banner = setBanner(me);
-    if (offCrew && !queue.length) return top + banner + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">${sh.out_at ? `You ended your day at ${hmTxt(new Date(sh.out_at))}` : sh.on === false ? 'You\'re not on today\'s FBA crew' : `Your shift ended at ${hmTxt(tsAt(sh.leaves_at))}`}</h2><p class="lead" style="margin:0 0 14px">Your remaining work was spread to the rest of the crew by priority.</p><button class="btn ghost" data-act="back">I'm back on</button></div>`;
+    const closedNote = !isWorkday(todayKey()) ? `<div class="qa" style="margin-bottom:14px">The warehouse is closed today. Next workday: ${dayFull(0)}.</div>` : '';
+    if (offCrew && !queue.length) return top + closedNote + banner + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">${!isWorkday(todayKey()) && !sh.on_set ? 'The warehouse is closed today' : sh.out_at ? `You ended your day at ${hmTxt(new Date(sh.out_at))}` : sh.on === false ? 'You\'re not on today\'s FBA crew' : `Your shift ended at ${hmTxt(tsAt(sh.leaves_at))}`}</h2><p class="lead" style="margin:0 0 14px">Your remaining work was spread to the rest of the crew by priority.</p><button class="btn ghost" data-act="back">I'm back on</button></div>`;
     if (!queue.length) return top + banner + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">All caught up</h2><p class="lead" style="margin:0">Nothing left on closed transfer requests for ${TYPE[me.type]}. Check with Ashley.</p></div>`;
     const t = queue[0], [fl, fc] = flagOf(t), printed = L.printed === t.id;
     const lines = t.mixed && t.mixed.length > 1 ? `<div class="qa" style="background:var(--soft)"><b>Mixed box:</b> ${t.mixed.map(l => `${esc(l.name)} × ${n(l.units)}`).join(' · ')}</div>` : '';
@@ -345,7 +354,7 @@ const views = {
     const canPrint = me.labels !== false;
     const actions = t.active
       ? `<div class="acts">${canPrint ? `<button class="btn ghost" data-act="print" data-id="${esc(t.id)}">${printed ? 'Labels printed ✓ (reprint)' : 'Print labels'}</button>` : ''}<button class="btn go" data-act="done" data-id="${esc(t.id)}" ${canPrint ? '' : 'style="grid-column:1/-1"'}>Mark box${t.boxes > 1 ? 'es' : ''} done ✓</button></div>
-         <div class="acts"><button class="btn ghost" data-act="eod" data-id="${esc(t.id)}">End of day · hand off</button><button class="btn ghost" data-act="release" data-id="${esc(t.id)}" style="border-color:var(--line)">Put back on the list</button></div>`
+         <div class="acts"><button class="btn ghost" data-act="eod" data-id="${esc(t.id)}" style="grid-column:1/-1">End of day · hand off</button></div>`
       : `<div class="acts">${canPrint ? `<button class="btn ghost" data-act="print" data-id="${esc(t.id)}">${printed ? 'Labels printed ✓ (reprint)' : 'Print labels'}</button>` : ''}<button class="btn go" data-act="start" data-id="${esc(t.id)}" ${canPrint ? '' : 'style="grid-column:1/-1"'}>Start prepping ▶</button></div>`;
     return top + banner + `<div class="st"><div class="card task" ${t.active ? 'style="border-color:var(--green);box-shadow:0 0 0 3px var(--mint)"' : ''}>
       <div style="display:flex;justify-content:space-between;gap:10px"><div><div class="sku">${esc(t.sku)}${since}</div><h2>${esc(t.mixed && t.mixed.length > 1 ? 'Mixed lacquer box' : t.name)}</h2></div><span class="pill ${t.active ? 'p-mint' : fc}" style="align-self:flex-start">${t.active ? 'In progress' : fl}</span></div>
@@ -404,10 +413,10 @@ const views = {
         ${(() => { const live = (S.claims || []).filter(c => ['active', 'assigned', 'open'].includes(c.status));
           if (!live.length) return '<p class="foot" style="margin:6px 0 0">Nobody has started a batch yet.</p>';
           const tm = v => v ? new Date(v).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
-          return '<div class="scroll"><table style="margin-top:6px"><thead><tr><th>Who</th><th>What</th><th>Boxes</th><th>Status</th></tr></thead><tbody>' + live.sort((a, b) => ({ active: 0, assigned: 1, open: 2 }[a.status] - { active: 0, assigned: 1, open: 2 }[b.status])).map(c => `<tr><td><b>${esc(c.who || '—')}</b></td><td>${esc(c.name)}<div class="mono">${esc(c.sku)}${c.set_boxes ? ` · set boxes ${esc(c.set_boxes)}` : ''}</div></td><td>${c.boxes} × ${n(c.per)}</td>
+          return '<div class="scroll"><table style="margin-top:6px"><thead><tr><th>Who</th><th>What</th><th>Boxes</th><th>Status</th></tr></thead><tbody>' + live.sort((a, b) => ({ active: 0, assigned: 1, open: 2 }[a.status] - { active: 0, assigned: 1, open: 2 }[b.status])).map(c => `<tr><td><b>${esc(c.who || '—')}</b></td><td>${esc(c.name)}<div class="mono">${esc(c.sku)}${c.set_boxes ? ` · set boxes ${esc(c.set_boxes)}` : ''}</div></td><td>${c.boxes} × ${n(c.per)}${c.status === 'active' ? `<div><button data-act="release" data-id="claim:${esc(c.claim_id)}" style="margin-top:4px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:4px 8px;font-size:12px">Put back on the list</button></div>` : ''}</td>
             <td>${c.status === 'active' ? `<span class="pill p-mint">In progress since ${tm(c.started_at)}</span>` : c.status === 'assigned' ? `<span class="pill p-blue">Handed over by ${esc(c.from_who)}</span>` : (() => { const nx = sch.people.flatMap(pp => pp.load).find(t => t.claim_id === c.claim_id); return nx ? `<span class="pill p-blue">Up next for ${esc(nx.assignee)} · done ~${hmTxt(nx.eta)}</span>` : `<span class="pill p-amb">No time left today · first thing next shift</span>`; })()}${c.open_units ? `<div class="mono">open box has ${c.open_units}/${c.per}</div>` : ''}</td></tr>`).join('') + '</tbody></table></div>'; })()}
       </div>
-      <div class="days">${byDay.map((d, i) => `<div class="card day ${i === 0 ? 'now' : ''}"><header><b>${i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : ''} ${i < 2 ? '· ' : ''}${dayFull(i)}</b><span class="cap">${d.skus} SKUs</span></header>
+      <div class="days">${byDay.map((d, i) => `<div class="card day ${i === 0 ? 'now' : ''}"><header><b>${['Today', 'Tomorrow'].includes(dayName(i)) ? dayName(i) + ' · ' : ''}${dayFull(i)}</b><span class="cap">${d.skus} SKUs</span></header>
         <div class="row"><span>Mini kits</span><b>${i === 0 ? `${doneT.mk} done + ` : ''}${d.mk} boxes</b></div>
         <div class="row"><span>Lacquers</span><b>${i === 0 ? `${n(doneT.lq)} done + ` : ''}${n(d.lq)} units</b></div>
         <div class="row"><span>System items</span><b>${i === 0 ? `${doneT.sys} done + ` : ''}${d.sys} boxes</b></div></div>`).join('')}</div>
@@ -565,7 +574,7 @@ document.addEventListener('click', e => {
         <button class="btn go" data-act="rackok" style="width:100%">Got it</button></div>`;
       $('labModal').classList.add('on'); });
   }
-  if (a === 'release') { const t = findTask(b.dataset.id); if (t && t.claim) act({ action: 'release', demo: !!S.demo, claim_id: t.claim_id, who: L.who }, 'Put back on the list'); }
+  if (a === 'release') { const t = findTask(b.dataset.id); if (t && t.claim) act({ action: 'release', demo: !!S.demo, claim_id: t.claim_id, who: 'Ashley' }, 'Put back on the list'); }
   if (a === 'eod') {
     const t = findTask(b.dataset.id); if (!t || !t.claim) return;
     const me = S.STAFF.find(p => p.name === L.who) || {};

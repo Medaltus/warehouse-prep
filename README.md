@@ -25,7 +25,7 @@ This app writes its own tabs in the Transfer Requests sheet (created on first ru
 ## Station flow
 
 Print labels (optional; `labels` = `no` in prep_staff hides it) → **Start prepping** (Ashley sees it under "On the floor now") → **Mark done** → the app says which rack: today's or tomorrow's.
-**End of day · hand off**: finished boxes + units in the open box; finished boxes are credited to that person, the app hands the rest to the teammate with the most time today, and the person's day ends (their remaining work is re-spread). **Done for the day** does the same with nothing in progress. **Put back on the list** releases a started batch without finishing it.
+**End of day · hand off**: finished boxes + units in the open box; finished boxes are credited to that person, the app hands the rest to the teammate with the most time today, and the person's day ends (their remaining work is re-spread). **Done for the day** does the same with nothing in progress. **Put back on the list** (Ashley only, on the queue page) releases a started batch without finishing it.
 
 ## Who gets what (scheduler)
 
@@ -48,3 +48,7 @@ Del locks today's list when she pulls the official file (~3:30 PM for the 4 PM U
 | `FBA_PREP_PASSCODE` | the station passcode (entered once per iPad/computer) |
 
 No build step and no dependencies. Framework preset: Other.
+
+## Work calendar
+
+Closed on weekends except Black Friday weekend (the Sat/Sun after Thanksgiving), and on the Medaltus holiday list (`CLOSED_DAYS` in lib/data.js; extra dates can go in prep_settings → `closed_days`). Day slots, "next shipment" for Del, and the crew all follow it; on a closed day nobody is on the crew unless Ashley turns someone on. No lunch scheduling.
