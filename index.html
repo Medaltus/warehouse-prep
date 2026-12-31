@@ -498,8 +498,8 @@ function paperItems() {
     return { ...l, qty: l.left, pr: oos ? -1 : days, amz: oos ? 'Out of stock' : days <= 45 ? 'Low stock' : '' };
   }).sort((a, b) => a.pr - b.pr || a.sku.localeCompare(b.sku));
 }
-function printPaper() {
-  const items = paperItems(); if (!items.length) { toast('Nothing outstanding to print'); return; }
+function printPaper(only) { // only = 'sys' | 'mk' | 'lq' to print one station's sheet; empty = all three, each on its own page
+  const items = paperItems().filter(x => !only || x.type === only); if (!items.length) { toast('Nothing outstanding to print'); return; }
   const e = esc;
   const boxes = (q, per) => { const full = Math.floor(q / per), rest = q % per;
     return (full ? `${full} Box${full > 1 ? 'es' : ''} of ${per}` : '') + (rest ? `${full ? ' + ' : ''}1 Box of ${rest} <b class="crit">(partial — check with Ashley)</b>` : ''); };
@@ -533,7 +533,7 @@ function printPaper() {
   const of = t => items.filter(x => x.type === t);
   const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this site to print'); return; }
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>FBA Prep Lists ${e(when)}</title><style>
-    body{font-family:Arial,Helvetica,sans-serif;color:#0f2242;margin:28px}section{page-break-after:always}section:last-of-type{page-break-after:auto}
+    body{font-family:Arial,Helvetica,sans-serif;color:#0f2242;margin:28px}section+section{break-before:page;page-break-before:always}@media screen{section+section{border-top:3px dashed #9aa8c2;margin-top:30px;padding-top:24px}}
     h1{font-size:21px;margin:0 0 4px}.sub{color:#5b6b85;font-size:12.5px;margin-bottom:10px}
     .sign{display:flex;gap:36px;font-size:13px;margin:0 0 12px}.sign span{display:inline-block;border-bottom:1px solid #0f2242;width:200px;margin-left:6px}
     table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:26px}th{background:#0f2242;color:#fff;text-align:left;padding:7px 8px;font-size:11px;letter-spacing:.03em;text-transform:uppercase}
@@ -726,13 +726,14 @@ const views = {
       : `<div class="qa" style="margin-bottom:14px;background:var(--soft)">Matched ${P.shipments} Amazon FBA shipment${P.shipments === 1 ? '' : 's'} (created since ${esc(fmtDay(P.since + 'T12:00:00'))}) to these requests, oldest request first, by SKU${P.syncedAt ? ` · shipments synced ${esc(new Date(P.syncedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}.</div>`;
     const tot = k => all.reduce((a, l) => a + l[k], 0);
     return `<div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start"><div><h1>Paper prep lists</h1><p class="lead">Temporary, until the iPads and label printing are set up. Built from the last ${P.requests.length} transfer requests${P.requests.length ? ` (closed ${P.requests.map(r => esc(fmtDay(r.closed_at))).join(', ')})` : ''}, minus what has already gone out in Amazon shipments since each request was sent.</p></div>
-      <button class="btn go" data-act="printpaper" ${items.length ? '' : 'disabled'}>Print paper lists</button></div>${note}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn go" data-act="printpaper" ${items.length ? '' : 'disabled'}>Print all 3 lists</button>
+        ${['sys', 'mk', 'lq'].map(t => { const c = items.filter(x => x.type === t).length; return `<button class="btn ghost" data-act="printpaper" data-type="${t}" ${c ? '' : 'disabled'} style="font-size:15px">${t === 'sys' ? 'System Items' : t === 'mk' ? 'Mini Kits & Flights' : 'Lacquers'} only (${c})</button>`; }).join('')}</div></div>${note}
       <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="card kpi dark"><small>STILL TO PREP</small><b>${n(tot('left'))} units</b><span style="font-size:13px;color:#C9D3EA">${items.length} SKUs</span></div>
         <div class="card kpi"><small>APPROVED (LAST ${P.requests.length} REQUESTS)</small><b>${n(tot('approved'))}</b></div><div class="card kpi"><small>ALREADY IN AMAZON SHIPMENTS</small><b>${n(Math.min(tot('approved'), all.reduce((a, l) => a + Math.min(l.shipped, l.approved), 0)))}</b></div></div>
       <div class="card scroll"><table><thead><tr><th>SKU</th><th>Product</th><th>Type</th><th>Requests</th><th class="r">Approved</th><th class="r">Shipped</th><th class="r">Still to prep</th></tr></thead><tbody>
       ${all.map(l => `<tr style="${l.left ? '' : 'opacity:.5'}"><td class="mono">${esc(l.sku)}</td><td>${esc(l.name)}</td><td>${TYPE[l.type]}</td><td style="font-size:12.5px;color:var(--sub)">${(l.byReq || []).map(b => esc(fmtDay(b.day + 'T12:00:00'))).join(', ')}</td><td class="r">${n(l.approved)}</td><td class="r">${n(l.shipped)}</td><td class="r" style="font-weight:800">${l.left ? n(l.left) : 'Done'}</td></tr>`).join('') || '<tr><td colspan="7" style="padding:20px;color:var(--sub)">No closed transfer requests yet.</td></tr>'}
       </tbody></table></div>
-      <p class="foot">The printed sheets use the team's usual layout and box rules, most urgent first. The Amazon column says Out of stock / Low stock; VIP marks the ones to do first.</p>`;
+      <p class="foot">Each product type prints on its own page (different prep stations), in the team's usual layout and box rules, most urgent first. The Amazon column says Out of stock / Low stock; VIP marks the ones to do first.</p>`;
   },
 
   progress() {
@@ -847,7 +848,7 @@ document.addEventListener('click', e => {
   if (b.dataset.pick) { const on = b.dataset.on !== '1'; return act({ action: 'pick', request_id: b.dataset.req, sku: b.dataset.pick, who: L.who || '', picked: on }, on ? 'Picked ✓' : 'Unchecked'); }
   const a = b.dataset.act;
   if (a === 'printpick') return printPick(b.dataset.id);
-  if (a === 'printpaper') return printPaper();
+  if (a === 'printpaper') return printPaper(b.dataset.type || '');
   if (a === 'switch') { L.who = null; saveLocal(); render(); }
   if (a === 'packed') act({ action: 'packed', station: b.dataset.station, who: L.who }, 'All packed — nice!');
   if (a === 'handed') act({ action: 'packed', kind: 'handed', station: b.dataset.station, who: L.who }, 'Handed off ✓');
