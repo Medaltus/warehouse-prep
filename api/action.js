@@ -13,13 +13,16 @@
  *   { action:'staff', staff:[{name,type,note,active,labels}] }
  *
  * Claims (who is working on what — tab prep_claims):
- *   { action:'start', who, demo, task:{...}, take }   → claim a task and mark it in progress. For a 5 × 192 set,
- *       take = boxes this person takes (1–5); the rest of the set becomes an "open" part any lacquer person can start.
+ *   { action:'start', who, demo, task:{...} }        → claim a task and mark it in progress. Starting a 5 × 192 set
+ *       claims box 1 for this person; boxes 2–5 become open set boxes the app hands out to whoever has time.
  *   { action:'startClaim', claim_id, who }            → start an open / handed-over claim
  *   { action:'doneClaim', claim_id, who }             → boxes finished: logs to prep_log, claim done
  *   { action:'handoff', claim_id, who, boxes_done, open_units, to }
  *       → end of day / shift: finished boxes are logged to this person, the rest (incl. a partly filled box)
- *         is handed to `to` (or left open for anyone of that type if `to` is empty)
+ *         goes to `to` (the app picks who has time; empty = open) and the person is marked done for the day
+ *   { action:'clockout', who }                        → done for the day (their list is re-spread to the crew)
+ *   { action:'shift', name, on, fba_from, leaves_at }  → today's crew (Ashley)
+ *   { action:'lock' | 'unlock', day, who }            → Del pulled the official list for that day
  *   { action:'release', claim_id, who }               → stop without finishing; goes back on the list
  */
 const { appendRows, replaceRows, readRows, getSheetsToken } = require('../lib/sheets');
@@ -78,12 +81,11 @@ module.exports = async (req, res) => {
           const lines = Array.isArray(t.lines) && t.lines.length > 1 ? JSON.stringify(t.lines.map(l => ({ sku: clean(l.sku, 30), name: clean(l.name), units: Number(l.units) || 0 }))) : '';
           const base = { created_at: now, sku: clean(t.sku, 30), name: clean(t.name), type: clean(t.type, 4), per: Number(t.per) || Number(t.units), dims: clean(t.dims, 20), lines };
           if (t.set) {
-            const take = Math.max(1, Math.min(5, Math.round(Number(b.take) || 5)));
+            // one box per claim so the app can spread the set across whoever has time today
             const setId = `${b.demo ? 'DEMO|' : ''}SET-${clean(t.sku, 30)}-${Date.now().toString(36)}`;
             const id = newId();
-            rows.push(mk({ ...base, claim_id: id, who, status: 'active', units: take * 192, boxes: take, per: 192, set_id: setId, set_boxes: `1–${take} of 5`, started_at: now }));
-            if (take < 5) rows.push(mk({ ...base, claim_id: newId(), who: '', status: 'open', units: (5 - take) * 192, boxes: 5 - take, per: 192, set_id: setId,
-              set_boxes: `${take + 1}–5 of 5`, from_who: who, note: `Rest of ${who}'s 5-box set — ships together` }));
+            rows.push(mk({ ...base, claim_id: id, who, status: 'active', units: 192, boxes: 1, per: 192, set_id: setId, set_boxes: 'box 1 of 5', started_at: now }));
+            for (let k = 2; k <= 5; k++) rows.push(mk({ ...base, claim_id: newId(), who: '', status: 'open', units: 192, boxes: 1, per: 192, set_id: setId, set_boxes: `box ${k} of 5`, note: 'Part of a 5-box set — all 5 ship together' }));
             out.claim_id = id;
           } else {
             const id = newId();
@@ -111,14 +113,15 @@ module.exports = async (req, res) => {
               await appendRows(TR_SHEET_ID, 'prep_overrides', [['pin', r[col.sku], 'off', 'auto', now]], tk);
             }
             r[col.ended_at] = now; r[col.done_boxes] = doneBoxes;
-            if (b.action === 'doneClaim' || doneBoxes === boxes) { r[col.status] = 'done'; }
+            if (b.action === 'doneClaim' || doneBoxes === boxes) { r[col.status] = 'done'; if (b.action === 'handoff') await appendRows(TR_SHEET_ID, 'prep_shifts', [[nyDay(), who, '', '', '', now]], tk); }
             else {
               const to = clean(b.to, 40);
+              if (b.action === 'handoff') await appendRows(TR_SHEET_ID, 'prep_shifts', [[nyDay(), who, '', '', '', now]], tk);
               r[col.status] = 'handed'; r[col.open_units] = openUnits; r[col.to_who] = to || 'anyone';
               const left = boxes - doneBoxes;
               rows.push(mk({ claim_id: newId(), created_at: now, who: to, status: to ? 'assigned' : 'open', sku: r[col.sku], name: r[col.name], type: r[col.type],
                 units: left * per, boxes: left, per, dims: r[col.dims], lines: r[col.lines], set_id: r[col.set_id],
-                set_boxes: r[col.set_boxes] ? `${left} box${left > 1 ? 'es' : ''} left of ${r[col.set_boxes]}` : '', from_who: who,
+                set_boxes: r[col.set_boxes] || '', from_who: who,
                 note: openUnits ? `Handed over by ${who}: open box already has ${openUnits} of ${per} units` : `Handed over by ${who}`, open_units: openUnits }));
             }
             out.logged_boxes = doneBoxes;
@@ -135,6 +138,19 @@ module.exports = async (req, res) => {
         const keep = rows.filter(r => ['active', 'assigned', 'open'].includes(r[col.status]) || String(r[col.ended_at] || r[col.created_at]) >= cutoff);
         await replaceRows(TR_SHEET_ID, 'prep_claims', H, keep, tk);
         return res.status(200).json(out);
+      }
+      case 'clockout':
+        await appendRows(TR_SHEET_ID, 'prep_shifts', [[nyDay(), clean(b.who, 40), '', '', '', now]], tk);
+        return res.status(200).json({ ok: true });
+      case 'shift': {
+        const t = v => { const m = String(v || '').match(/^(\d{1,2}):(\d{2})$/); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : ''; };
+        await appendRows(TR_SHEET_ID, 'prep_shifts', [[nyDay(), clean(b.name, 40), b.on === false ? 'no' : b.on === true ? 'yes' : '', t(b.fba_from), t(b.leaves_at), b.back ? 'back' : '']], tk);
+        return res.status(200).json({ ok: true });
+      }
+      case 'lock': case 'unlock': {
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : nyDay();
+        await appendRows(TR_SHEET_ID, 'prep_locks', [[day, b.action === 'lock' ? now : '', clean(b.who || b.by, 40)]], tk);
+        return res.status(200).json({ ok: true, day, locked_at: b.action === 'lock' ? now : '' });
       }
       case 'pin': case 'hold':
         await appendRows(TR_SHEET_ID, 'prep_overrides', [[b.action, clean(b.sku, 30), b.on ? 'on' : 'off', clean(b.by, 40), now]], tk);

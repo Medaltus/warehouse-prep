@@ -24,18 +24,20 @@ This app writes its own tabs in the Transfer Requests sheet (created on first ru
 
 ## Station flow
 
-Print labels (optional) → **Start prepping** (claims the batch; Ashley sees it under "On the floor now") → **Mark done**.
-**End of day · hand off**: enter finished boxes + units already in the open box; finished boxes are credited to that person, the rest goes to a teammate (or anyone on that product type). **Put back on the list** releases it.
+Print labels (optional; `labels` = `no` in prep_staff hides it) → **Start prepping** (Ashley sees it under "On the floor now") → **Mark done** → the app says which rack: today's or tomorrow's.
+**End of day · hand off**: finished boxes + units in the open box; finished boxes are credited to that person, the app hands the rest to the teammate with the most time today, and the person's day ends (their remaining work is re-spread). **Done for the day** does the same with nothing in progress. **Put back on the list** releases a started batch without finishing it.
+
+## Who gets what (scheduler)
+
+Ashley sets today's crew on the queue page (on / off, FBA from, leaves at; defaults from prep_staff `fba_from` / `leaves_at`). Highest priority first, each batch goes to whoever of that product type is free soonest and can finish before they leave. Pace = the person's own recent minutes per unit (3+ timed batches), else the daily targets. Handed-over work goes first. Homebase shift data can replace the manual crew times later.
 
 ## 5-box sets (5 × 192 of one SKU, ship together)
 
-On Start, a person can take all 5, or 3 or 2 and leave the rest as an open set part at the top of every lacquer list. Set boxes are held off Del's end-of-day list until all 5 are done; then all 5 appear that day. Weekdays 3:05 PM ET, `api/set-alert` emails `SET_ALERT_TO` about any unfinished set (move finished boxes to the set-hold area).
+Starting a set claims box 1; boxes 2–5 are handed out one box at a time by the scheduler. Set boxes wait on tomorrow's rack and stay off Del's list until all 5 are done; the person who finishes the 5th is told to move all 5 to today's rack (if today's list isn't locked).
 
-## Priority and box rules
+## Del's lock
 
-- Out of stock on Amazon with nothing inbound first, then fewest days left = (available + inbound) ÷ seasonal daily velocity. Boxes prepped since Amazon's last daily numbers count as inbound.
-- Each SKU gets up to about 7 days of stock per batch, then drops back so other SKUs get some too.
-- Mini kits / flights: 48 per box. Lacquers: 960+ units → one set of 5 × 192 (16x12x12), sent together; otherwise 288 → 16x16x12, 192 → 16x12x12; small amounts combined into mixed boxes. System items: Base/Top Coat 240, Revive 150, Nail Prep 96 per box.
+Del locks today's list when she pulls the official file (~3:30 PM for the 4 PM UPS pickup). Boxes finished after the lock go on tomorrow's rack and load into the next shipment's list. Copy / CSV work any number of times.
 
 ## Vercel environment variables
 
@@ -44,8 +46,5 @@ On Start, a person can take all 5, or 3 or 2 and leave the rest as an open set p
 | `GOOGLE_WRITER_3_CLIENT_EMAIL` | same as the VB Cosmetics dashboard project |
 | `GOOGLE_WRITER_3_PRIVATE_KEY` | same as the VB Cosmetics dashboard project |
 | `FBA_PREP_PASSCODE` | the station passcode (entered once per iPad/computer) |
-| `RESEND_API_KEY` | for the unfinished-set email (same key as the VBC dashboard's) |
-| `SET_ALERT_TO` | comma-separated emails for the unfinished-set alert |
-| `CRON_SECRET` | optional; protects the cron endpoint |
 
 No build step and no dependencies. Framework preset: Other.
