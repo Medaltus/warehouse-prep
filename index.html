@@ -403,15 +403,17 @@ function orderPlan(name) {
     const iPrint = printers.includes(name);
     const mates = [...s.pull, ...s.pack].filter(x => x !== name);
     badges.push({ s, c });
-    c.batches.forEach(b => done.push({ at: b.end, title: `${iPrint ? 'Printed + pulled' : printers.join(' + ') + ' printed + pulled'} ${s.label} orders`, sub: `${hmTxt(b.end)} · ${b.count} order${b.count > 1 ? 's' : ''}` }));
-    c.packs.forEach(t => done.push({ at: t, title: `${s.label} orders all packed`, sub: hmTxt(t) }));
+    // one ticked line per station for the day (however many times they printed), with the total labels printed
+    if (c.batches.length) { const tot = c.batches.reduce((a, b) => a + b.count, 0), last = c.batches[c.batches.length - 1].end;
+      done.push({ at: last, title: `${iPrint ? 'Printed + pulled' : printers.join(' + ') + ' printed + pulled'} ${s.label} orders`, sub: `${tot} label${tot > 1 ? 's' : ''} printed today · last at ${hmTxt(last)}` }); }
+    if (c.packs.length) { const last = c.packs[c.packs.length - 1]; done.push({ at: last, title: `${s.label} orders all packed`, sub: `Last at ${hmTxt(last)}` }); }
     const after1 = Date.now() >= tsAt('13:00') && c.batches.some(b => b.start < tsAt('13:00'));
     const print = c.today > 0 ? (iPrint
       ? { act: 'printed', station: s.key, red: c.red, why: c.why, title: `Print + pull ${after1 ? 'the 1 PM orders' : s.label + ' orders'}`, sub: `${c.today} order${c.today > 1 ? 's' : ''} waiting for labels. Print them in ShipStation — this step ticks itself when they print.`, btn: 'I printed them' }
       : { wait: true, title: `${printers.join(' + ')} print${printers.length > 1 ? '' : 's'} + pull${printers.length > 1 ? '' : 's'} ${s.label} orders`, sub: `${c.today} waiting · you pack them next` }) : null;
     // the puller only prints + pulls and hands off when the station has packers; packers (or a puller working alone) pack
     const handsOff = s.pull.includes(name) && s.pack.length > 0;
-    if (handsOff) c.hands.forEach(t => done.push({ at: t, title: `Gave ${s.label} orders to ${s.pack.join(' + ')}`, sub: hmTxt(t) }));
+    if (handsOff && c.hands.length) { const last = c.hands[c.hands.length - 1]; done.push({ at: last, title: `Gave ${s.label} orders to ${s.pack.join(' + ')}`, sub: `Last at ${hmTxt(last)}` }); }
     const packMates = mates.filter(x => !s.pull.includes(x));
     const pack = handsOff
       ? (c.needHand ? { act: 'handed', station: s.key, title: `Give the printed + pulled ${s.label} orders to ${s.pack.join(' + ')}`, sub: `Tap when ${s.pack.join(' + ')} ${s.pack.length > 1 ? 'have' : 'has'} the orders.`, btn: `Gave them to ${s.pack.join(' + ')} ✓` } : null)
