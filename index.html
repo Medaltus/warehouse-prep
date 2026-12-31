@@ -68,7 +68,7 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
 
 <style>
 .who{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
-.who button{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:left;min-height:110px}
+.who button{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:left;min-height:110px;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
 .who button:hover{border-color:var(--navy)}
 .who b{display:block;font-size:20px;margin-bottom:10px}.who small{display:block;color:var(--sub);margin-top:8px;font-size:13px}
 .st{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
@@ -457,7 +457,7 @@ function currentStep(name) {
 const views = {
   station() {
     if (!L.who || !allPeople().some(p => p.name === L.who)) return `<h1>Who are you?</h1><p class="lead">Tap your name to see today's list.</p>
-      <div class="who">${allPeople().map(p => { const o = orderPills(p.name), f = notePill(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b>${o ? `<span class="prow2">${o}</span>` : ''}${f ? `<span class="prow2">${f}</span>` : ''}${!o && !f ? '<small>Not on today\'s schedule</small>' : ''}</button>`; }).join('')}</div>`;
+      <div class="who">${allPeople().map(p => { const o = orderPills(p.name), f = notePill(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}${(schedOf(p.name) || {}).emoji ? ' ' + esc(schedOf(p.name).emoji) : ''}</b>${o ? `<span class="prow2">${o}</span>` : ''}${f ? `<span class="prow2">${f}</span>` : ''}${!o && !f ? '<small>Not on today\'s schedule</small>' : ''}</button>`; }).join('')}</div>`;
     const me = S.STAFF.find(p => p.name === L.who);
     const swBtn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     if (!me) { // on today's schedule for orders only (no FBA prep type)
