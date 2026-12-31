@@ -61,6 +61,7 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
 .ck li.now{background:var(--mint);border:2px solid var(--green);padding:16px}.ck li.now b{font-size:20px}.ck li.now i{background:var(--navy);color:#fff}.ck li.now .btn{margin-top:10px;justify-self:start;min-width:220px}
 .ck li.now.red{background:var(--redbg);border-color:var(--red)}.ck li.now.red i{background:var(--red)}.ck li em{font-style:normal;font-weight:800;color:var(--red)}
 .p-ord{background:var(--navy);color:#fff}:root[data-theme=dark] .p-ord{background:#2B3F73}.prow2{display:flex;flex-wrap:wrap;gap:8px}.prow2+.prow2{margin-top:10px}.who .pill{padding:4px 10px}
+.backbtn{display:inline-flex;align-items:center;gap:6px;background:var(--navy);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-size:17px;font-weight:700;min-height:48px;margin:0 0 14px}:root[data-theme=dark] .backbtn{background:#2B3F73}
 .ck-all{background:var(--ambbg);color:var(--amb);border:2px solid var(--amb);border-radius:14px;padding:14px 18px;margin-bottom:14px;font-size:16px}.ck-all b{font-size:20px}
 </style>
 <main id="app"></main>
@@ -462,7 +463,7 @@ const views = {
     const swBtn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     if (!me) { // on today's schedule for orders only (no FBA prep type)
       const ck = checklistHtml(L.who, '');
-      return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h1>My checklist</h1><span style="color:var(--sub);font-size:14px">${esc(L.who)} · <button data-act="switch" style="${swBtn}">Not you?</button></span></div>`
+      return `<button class="backbtn" data-act="switch">← Back to names</button><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h1>My checklist</h1><span style="color:var(--sub);font-size:14px">${esc(L.who)}</span></div>`
         + (ck.html || `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">Nothing on your list right now</h2><p class="lead" style="margin:0">You're not on a station on today's schedule. Check with Ashley.</p></div>`);
     }
     const sh = S.shifts[me.name] || {};
@@ -471,8 +472,8 @@ const views = {
     const doneToday = S.log.filter(l => l.day === todayKey() && l.who === me.name);
     const boxesToday = doneToday.reduce((a, l) => a + l.boxes, 0), unitsToday = doneToday.reduce((a, l) => a + l.units, 0);
     const btn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
-    const top = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-      <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)}${noteOf(me.name) ? ' · ' + esc(noteOf(me.name)) : ''} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}${!activeOf(me.name) && !offCrew ? `<button data-act="clockout" style="${btn}">Done for the day</button> ` : ''}<button data-act="switch" style="${btn}">Switch person</button></span></div>`;
+    const top = `<button class="backbtn" data-act="switch">← Back to names</button><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)}${noteOf(me.name) ? ' · ' + esc(noteOf(me.name)) : ''} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}${!activeOf(me.name) && !offCrew ? `<button data-act="clockout" style="${btn}">Done for the day</button> ` : ''}</span></div>`;
     const nextFba = queue[0] && !queue[0].active ? `FBA prep: ${queue[0].mixed && queue[0].mixed.length > 1 ? 'Mixed lacquer box' : queue[0].name} · ${batchTxt(queue[0])}` : queue[0] ? `FBA prep: ${queue[0].name} (in progress)` : '';
     const ck = checklistHtml(me.name, nextFba);
     const banner = ck.html + setBanner(me);
