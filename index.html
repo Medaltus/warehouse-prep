@@ -42,14 +42,26 @@ h1{font-size:32px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
 <header>
   <span class="logo">medaltus</span><span class="tag">FBA PREP</span>
   <nav id="nav">
-    <button data-v="station">Prep station</button>
+    <button data-v="station">My checklist</button>
+    <button data-v="floor">Ashley · floor</button>
     <button data-v="queue">Ashley · queue</button>
     <button data-v="progress">Progress</button>
     <button data-v="eod">Del · end of day</button>
   </nav>
 </header>
-<div class="demo">VBC · Dazzle Dry FBA prep · updates every minute <button id="reset">Refresh now</button></div>
+<div class="demo">Medaltus warehouse · orders + FBA prep · updates every minute <button id="reset">Refresh now</button></div>
 
+<style>
+.ck{padding:18px 20px;margin-bottom:16px}.ck-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px}.ck h2{margin:0;font-size:22px}
+.ck-badges{display:flex;gap:8px;flex-wrap:wrap}.ck-badge{background:var(--soft);border-radius:12px;padding:8px 14px;display:grid;line-height:1.2}.ck-badge small{font-size:12px;font-weight:700;color:var(--sub);letter-spacing:.3px}
+.ck-badge b{font-size:20px}.ck-badge span{font-size:12px;font-weight:700}.ck-badge.red{background:var(--redbg);color:var(--red)}.ck-badge.red small{color:var(--red)}
+.ck ol{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}.ck li{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.ck li i{font-style:normal;font-weight:800;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--card);flex:none}.ck li div{display:grid;gap:2px;flex:1}.ck li span{font-size:14px;color:var(--sub)}
+.ck li.done{opacity:.65}.ck li.done i{background:var(--green);color:var(--navy)}.ck li.wait,.ck li.later{opacity:.75}
+.ck li.now{background:var(--mint);border:2px solid var(--green);padding:16px}.ck li.now b{font-size:20px}.ck li.now i{background:var(--navy);color:#fff}.ck li.now .btn{margin-top:10px;justify-self:start;min-width:220px}
+.ck li.now.red{background:var(--redbg);border-color:var(--red)}.ck li.now.red i{background:var(--red)}.ck li em{font-style:normal;font-weight:800;color:var(--red)}
+.ck-all{background:var(--ambbg);color:var(--amb);border:2px solid var(--amb);border-radius:14px;padding:14px 18px;margin-bottom:14px;font-size:16px}.ck-all b{font-size:20px}
+</style>
 <main id="app"></main>
 <div id="toast" role="status"></div>
 
@@ -328,12 +340,109 @@ function shipLogs(day) {
 const findItem = id => { if (String(id).startsWith('claim:')) { const c = (S.claims || []).find(x => 'claim:' + x.claim_id === id); return c ? claimItem(c) : null; }
   const base = String(id).split('#')[0]; const t = plan().find(x => x.id === base); if (!t) return null; return t.set ? { ...t, id, units: 192, boxes: 1, per: 192, set_boxes: 'box 1 of 5' } : t; };
 
+// ---------- station orders (ShipStation counts + Ashley's schedule sheet) ----------
+// Each person's checklist mixes their station order steps (from the schedule: Pull = prints + pulls, Pack = packs,
+// Pro = PRO store orders) with FBA prep. Print steps tick themselves when ShipStation shows the labels; packing is
+// a tap ("All packed"). 1 PM rule: the last print after 1 PM takes every order up to that moment; later orders count
+// toward tomorrow. Red: orders waiting and no labels by 10:30, or orders from before 1 PM still unlabeled after 1 PM.
+const normN = s => String(s || '').trim().toLowerCase();
+const halfDay = () => new Date().getHours() < 12 ? 'am' : 'pm';
+const schedOf = name => ((S.schedule && S.schedule.people) || []).find(p => normN(p.name) === normN(name));
+const ssOk = () => S.orders && S.orders.connected && !S.orders.error;
+function stationsToday() {
+  const h = halfDay(), out = {}, pro = [];
+  [1, 2, 3, 4].forEach(k => { out[k] = { key: String(k), name: `Station ${k}`, label: `Station ${k}`, pull: [], pack: [] }; });
+  ((S.schedule && S.schedule.people) || []).forEach(p => Object.entries(p.stations || {}).forEach(([k, r]) => { const role = r[h]; if (!role || !out[k]) return;
+    if (role === 'pro') pro.push(p.name); else if (role === 'pull') out[k].pull.push(p.name); else out[k].pack.push(p.name); }));
+  if (pro.length) out['4P'] = { key: '4P', name: 'PRO orders', label: 'PRO', pull: pro, pack: [] };
+  return out;
+}
+function storesFor(key, st) {
+  if (key === '4P') return ['VBC - PRO'];
+  return (S.storeStation || []).filter(x => String(x.station) === key && !(key === '4' && st['4P'] && x.store === 'VBC - PRO')).map(x => x.store);
+}
+function stationCounts(key, st) {
+  const names = storesFor(key, st).map(normN), W = [], Lb = [];
+  Object.entries((S.orders && S.orders.stores) || {}).forEach(([nm, v]) => { if (names.includes(normN(nm))) { W.push(...v.waiting); Lb.push(...v.labels); } });
+  Lb.sort((a, b) => a - b);
+  const batches = []; Lb.forEach(t => { const b = batches[batches.length - 1]; if (b && t - b.end < 15 * 60000) { b.end = t; b.count++; } else batches.push({ start: t, end: t, count: 1 }); });
+  const cut = tsAt('13:00'), now = Date.now();
+  const late = batches.filter(b => b.start >= cut).pop();
+  const today = late ? W.filter(t => t <= late.end).length : W.length;
+  const packs = (S.packs || []).filter(p => p.station === key).map(p => new Date(p.at).getTime()).sort((a, b) => a - b);
+  const lastB = batches[batches.length - 1], lastPack = packs[packs.length - 1] || 0;
+  const pre1 = now >= cut && W.some(t => t < cut && (!late || t > late.end));
+  const noLabels = now >= tsAt('10:30') && !batches.length;
+  const red = today > 0 && (pre1 || noLabels);
+  return { today, tomorrow: W.length - today, batches, packs, needPack: !!lastB && lastPack < lastB.end, red,
+    why: !red ? '' : pre1 ? 'Orders from before 1 PM still need labels' : 'No labels printed yet (10:30)' };
+}
+function orderPlan(name) {
+  const st = stationsToday(), done = [], todo = [], badges = [];
+  Object.values(st).forEach(s => {
+    if (!s.pull.includes(name) && !s.pack.includes(name)) return;
+    const c = stationCounts(s.key, st);
+    const printers = s.pull.length ? s.pull : s.pack; // nobody on Pull → the packers print too
+    const iPrint = printers.includes(name);
+    const mates = [...s.pull, ...s.pack].filter(x => x !== name);
+    badges.push({ s, c });
+    c.batches.forEach(b => done.push({ at: b.end, title: `Printed + pulled ${s.label} orders`, sub: `${hmTxt(b.end)} · ${b.count} order${b.count > 1 ? 's' : ''}` }));
+    c.packs.forEach(t => done.push({ at: t, title: `${s.label} orders all packed`, sub: hmTxt(t) }));
+    const after1 = Date.now() >= tsAt('13:00') && c.batches.some(b => b.start < tsAt('13:00'));
+    const print = c.today > 0 ? (iPrint
+      ? { act: 'printed', station: s.key, red: c.red, why: c.why, title: `Print + pull ${after1 ? 'the 1 PM orders' : s.label + ' orders'}`, sub: `${c.today} order${c.today > 1 ? 's' : ''} waiting for labels. Print them in ShipStation — this step ticks itself when they print.`, btn: 'I printed them' }
+      : { wait: true, title: `${printers.join(' + ')} print${printers.length > 1 ? '' : 's'} + pull${printers.length > 1 ? '' : 's'} ${s.label} orders`, sub: `${c.today} waiting · you pack them next` }) : null;
+    const pack = c.needPack ? { act: 'packed', station: s.key, title: `Pack ${s.label} orders${mates.length ? ' with ' + mates.join(' + ') : ''}`, sub: 'Tap "All packed" only when every order is in a box.', btn: 'All packed ✓' } : null;
+    (print && print.red && !print.wait ? [print, pack] : [pack, print]).filter(Boolean).forEach(x => todo.push(x));
+  });
+  done.sort((a, b) => a.at - b.at);
+  return { badges, done, todo, on: badges.length > 0, now: todo.find(x => !x.wait) || null };
+}
+// checklist card for the top of someone's page. fbaLine = what FBA prep comes after the order steps (text or '')
+function checklistHtml(name, fbaLine) {
+  const p = orderPlan(name), sc = schedOf(name);
+  const allHands = S.allHands ? `<div class="ck-all"><b>ALL HANDS ON ORDERS</b><div>Help pack Dazzle Dry orders at Station 4. Ashley switches this off when the orders are done.</div></div>` : '';
+  if (!p.on) return { html: allHands, ordersFirst: !!S.allHands };
+  const badge = p.badges.map(({ s, c }) => `<div class="ck-badge ${c.red ? 'red' : ''}"><small>${esc(s.name)}</small><b>${!ssOk() ? 'Order count not connected' : `${c.today} order${c.today === 1 ? '' : 's'} waiting for labels`}</b>${c.red ? `<span>${esc(c.why)}</span>` : ''}</div>`).join('');
+  let num = 0; const nowStep = p.now;
+  const rows = [
+    ...p.done.map(d => `<li class="done"><i>✓</i><div><b>${esc(d.title)}</b><span>${esc(d.sub)}</span></div></li>`),
+    ...p.todo.map(t => { num++; if (t === nowStep) return `<li class="now ${t.red ? 'red' : ''}"><i>${num}</i><div><b>${esc(t.title)}</b><span>${esc(t.sub)}</span>${t.red ? `<em>${esc(t.why)}</em>` : ''}
+        <button class="btn go" data-act="${t.act}" data-station="${esc(t.station)}">${esc(t.btn)}</button></div></li>`;
+      return `<li class="${t.wait ? 'wait' : ''}"><i>${num}</i><div><b>${esc(t.title)}</b><span>${esc(t.sub)}</span></div></li>`; }),
+    ...(fbaLine ? [`<li class="later"><i>${++num}</i><div><b>${esc(fbaLine)}</b><span>${nowStep ? 'After your order steps' : 'Below'}</span></div></li>`] : []),
+    ...(sc && sc.note && !/^fba/i.test(sc.note) ? [`<li class="later"><i>${++num}</i><div><b>${esc(sc.note)}</b><span>From today's schedule</span></div></li>`] : []),
+  ];
+  if (!p.done.length && !p.todo.length) rows.unshift(`<li class="done"><i>✓</i><div><b>No orders waiting for labels</b><span>New orders show up here by themselves</span></div></li>`);
+  return { html: allHands + `<div class="card ck"><div class="ck-head"><h2>Today's list</h2><div class="ck-badges">${badge}</div></div><ol>${rows.join('')}</ol></div>`, ordersFirst: !!nowStep || !!S.allHands };
+}
+// everyone who can open a checklist: FBA staff + anyone working on today's schedule
+function allPeople() {
+  const list = S.STAFF.map(p => ({ ...p }));
+  ((S.schedule && S.schedule.people) || []).filter(p => p.working && !list.some(x => normN(x.name) === normN(p.name))).forEach(p => list.push({ name: p.name, type: null, note: p.note }));
+  return list;
+}
+function currentStep(name) {
+  const p = orderPlan(name); if (S.allHands) return 'All hands on orders';
+  if (p.now) return p.now.title;
+  const a = activeOf(name); if (a) return `FBA prep: ${a.name}`;
+  const me = S.STAFF.find(x => x.name === name);
+  if (me && crew().some(x => x.name === name)) { const q = myQueue(me)[0]; if (q) return `FBA prep: ${q.mixed && q.mixed.length > 1 ? 'Mixed lacquer box' : q.name} (next)`; }
+  const sc = schedOf(name); return sc && sc.note ? sc.note : '—';
+}
+
 // ---------- views ----------
 const views = {
   station() {
-    if (!L.who || !S.STAFF.some(p => p.name === L.who)) return `<h1>Who's prepping?</h1><p class="lead">Tap your name. Your FBA assignment comes from today's warehouse schedule.</p>
-      <div class="who">${S.STAFF.map(p => { const act = activeOf(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b><span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span><small>${act ? `Prepping: ${esc(act.name)}` : esc(p.note)}</small></button>`; }).join('')}</div>`;
+    if (!L.who || !allPeople().some(p => p.name === L.who)) return `<h1>Who are you?</h1><p class="lead">Tap your name to see today's list.</p>
+      <div class="who">${allPeople().map(p => { const act = activeOf(p.name); const step = currentStep(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b>${p.type ? `<span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span>` : ''}<small>${act ? `Prepping: ${esc(act.name)}` : esc(step !== '—' ? step : p.note)}</small></button>`; }).join('')}</div>`;
     const me = S.STAFF.find(p => p.name === L.who);
+    const swBtn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
+    if (!me) { // on today's schedule for orders only (no FBA prep type)
+      const ck = checklistHtml(L.who, '');
+      return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h1>My checklist</h1><span style="color:var(--sub);font-size:14px">${esc(L.who)} · <button data-act="switch" style="${swBtn}">Not you?</button></span></div>`
+        + (ck.html || `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">Nothing on your list right now</h2><p class="lead" style="margin:0">You're not on a station on today's schedule. Check with Ashley.</p></div>`);
+    }
     const sh = S.shifts[me.name] || {};
     const offCrew = !crew().some(p => p.name === me.name);
     const queue = offCrew && !activeOf(me.name) ? [] : myQueue(me);
@@ -342,7 +451,11 @@ const views = {
     const btn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     const top = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
       <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)} · ${TYPE[me.type]} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}${!activeOf(me.name) && !offCrew ? `<button data-act="clockout" style="${btn}">Done for the day</button> ` : ''}<button data-act="switch" style="${btn}">Switch person</button></span></div>`;
-    const banner = setBanner(me);
+    const nextFba = queue[0] && !queue[0].active ? `FBA prep: ${queue[0].mixed && queue[0].mixed.length > 1 ? 'Mixed lacquer box' : queue[0].name} · ${batchTxt(queue[0])}` : queue[0] ? `FBA prep: ${queue[0].name} (in progress)` : '';
+    const ck = checklistHtml(me.name, nextFba);
+    const banner = ck.html + setBanner(me);
+    // order steps come first: until they're done, FBA prep shows as the last step on the list (unless a box is already in progress)
+    if (ck.ordersFirst && !(queue[0] && queue[0].active)) return top.replace(/<h1>[^<]*<\/h1>/, '<h1>My checklist</h1>') + banner;
     const closedNote = !isWorkday(todayKey()) ? `<div class="qa" style="margin-bottom:14px">The warehouse is closed today. Next workday: ${dayFull(0)}.</div>` : '';
     if (offCrew && !queue.length) return top + closedNote + banner + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">${!isWorkday(todayKey()) && !sh.on_set ? 'The warehouse is closed today' : sh.out_at ? `You ended your day at ${hmTxt(new Date(sh.out_at))}` : sh.on === false ? 'You\'re not on today\'s FBA crew' : `Your shift ended at ${hmTxt(tsAt(sh.leaves_at))}`}</h2><p class="lead" style="margin:0 0 14px">Your remaining work was spread to the rest of the crew by priority.</p><button class="btn ghost" data-act="back">I'm back on</button></div>`;
     if (!queue.length) return top + banner + `<div class="card" style="padding:28px"><h2 style="margin:0 0 6px">All caught up</h2><p class="lead" style="margin:0">Nothing left on closed transfer requests for ${TYPE[me.type]}. Check with Ashley.</p></div>`;
@@ -433,6 +546,39 @@ const views = {
       <p class="foot">Auto order: out of stock with nothing inbound first, then fewest Amazon days left (incl. inbound). Each SKU gets a few days of stock at a time, then drops back so others get some too. Pinned SKUs go above auto order for their next batch; held SKUs leave the team's list until released.</p>`;
   },
 
+  floor() {
+    const st = stationsToday(), sch = S.schedule || {}, o = S.orders || {};
+    const notes = [];
+    if (!o.connected) notes.push(`<b>ShipStation isn't connected yet.</b> Add <code>SS_API_KEY</code> and <code>SS_API_SECRET</code> (same values as the VB Cosmetics dashboard) to this Vercel project.`);
+    else if (o.error) notes.push(`<b>Couldn't read ShipStation:</b> ${esc(o.error)}`);
+    else if (o.stale) notes.push(`ShipStation didn't answer just now; showing counts from ${hmTxt(new Date(o.asOf))}.`);
+    if (sch.error === 'not_shared') notes.push(`<b>The schedule sheet isn't shared with the app yet.</b> Share it (Viewer) with <code>vbc-writer-3@vbc-writer-3.iam.gserviceaccount.com</code>.`);
+    else if (sch.error) notes.push(`<b>Schedule sheet:</b> ${esc(sch.error)}`);
+    else if (!sch.found) notes.push(`No tab named <b>${esc(sch.tab || '')}</b> in the schedule sheet yet, so nobody has a station today.`);
+    const rows = Object.values(st).map(s => { const c = stationCounts(s.key, st); const lastPack = c.packs[c.packs.length - 1];
+      const who = s.pull.length || s.pack.length ? [...s.pull.map(x => `${esc(x)} (print + pull)`), ...s.pack.map(esc)].join(' · ') : '<span style="color:var(--red);font-weight:700">Nobody scheduled</span>';
+      const status = !ssOk() ? ['—', 'p-grey'] : c.red ? [c.why, 'p-red'] : !s.pull.length && !s.pack.length && c.today ? ['Orders waiting, nobody scheduled', 'p-red'] : c.needPack ? ['Packing', 'p-blue'] : c.today ? ['Waiting for labels', 'p-amb'] : ['On track', 'p-mint'];
+      return `<tr><td><b>${esc(s.name)}</b></td><td>${who}</td><td>${c.batches.length ? c.batches.map(b => `${hmTxt(b.end)} · ${b.count}`).join('<br>') : 'None yet'}</td>
+        <td style="font-weight:800;font-size:18px;color:${c.red ? 'var(--red)' : 'inherit'}">${ssOk() ? c.today : '—'}</td><td>${ssOk() && c.tomorrow ? c.tomorrow : '—'}</td>
+        <td>${lastPack ? `All packed ${hmTxt(lastPack)}` : c.batches.length ? 'Not yet' : '—'}</td><td><span class="pill ${status[1]}">${esc(status[0])}</span></td></tr>`; }).join('');
+    const known = new Set((S.storeStation || []).map(x => normN(x.store)));
+    const unassigned = Object.entries(o.stores || {}).filter(([nm, v]) => !known.has(normN(nm)) && v.waiting.length);
+    const ppl = allPeople().filter(p => { const sc = schedOf(p.name); return (sc && sc.working) || crew().some(x => x.name === p.name) || activeOf(p.name); });
+    return `<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between"><div><h1>Today's floor</h1><p class="lead">Stations from the schedule sheet (${halfDay() === 'am' ? 'AM' : 'PM'} columns) · order counts from ShipStation${ssOk() ? ` as of ${hmTxt(new Date(o.asOf))}` : ''}</p></div>
+      <button class="btn ${S.allHands ? 'go' : 'ghost'}" data-act="allhands">All hands on orders: ${S.allHands ? 'ON' : 'OFF'}</button></div>
+      ${notes.map(x => `<div class="qa" style="margin-bottom:10px">${x}</div>`).join('')}
+      ${S.allHands ? '<div class="ck-all" style="margin-bottom:14px"><b>All hands is on.</b> Everyone\'s list shows "help pack Dazzle Dry orders" at the top until you switch it off.</div>' : ''}
+      <div class="card scroll"><table><thead><tr><th>Station</th><th>Who</th><th>Labels printed</th><th>Waiting for labels</th><th>For tomorrow</th><th>Packed</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${unassigned.length ? `<div class="card" style="padding:14px 18px;margin-top:14px;border:2px solid var(--red)"><b style="color:var(--red)">Stores with no station</b><p class="foot" style="margin:4px 0 8px">New in ShipStation? Tell Jaclyn which station prints them.</p>${unassigned.map(([nm, v]) => `<div class="tline" style="padding:6px 0">${esc(nm)} · ${v.waiting.length} waiting</div>`).join('')}</div>` : ''}
+      <div class="pgrid" style="margin-top:14px"><div class="card" style="padding:18px"><h3 style="margin:0 0 6px;font-size:16px">Everyone's current step</h3>
+        ${ppl.map(p => `<div class="tline" style="padding:7px 0"><b>${esc(p.name)}</b> · ${esc(currentStep(p.name))}</div>`).join('') || '<p class="foot">Nobody on today\'s schedule yet.</p>'}</div>
+        <div class="card" style="padding:18px"><h3 style="margin:0 0 6px;font-size:16px">When a station turns red</h3>
+          <div class="tline" style="padding:7px 0"><b>10:30</b> · orders waiting and no labels printed yet today</div>
+          <div class="tline" style="padding:7px 0"><b>1:00</b> · orders from before 1 PM still need a label</div>
+          <p class="foot">The last label print after 1 PM takes every order up to that moment. Orders after it count toward tomorrow. The same red shows on that person's own list.</p>
+          ${(S.ashleyQuestions || []).length ? `<h3 style="margin:16px 0 6px;font-size:16px">Confirm with Ashley</h3>${S.ashleyQuestions.map(q => `<div class="tline" style="padding:7px 0">${esc(q)}</div>`).join('')}<p class="foot">Until you confirm, each of these counts on the station named first in the question.</p>` : ''}</div></div>`;
+  },
+
   progress() {
     const today = S.log.filter(l => l.day === todayKey());
     const people = S.STAFF.map(p => { const mine = today.filter(l => l.who === p.name); const val = p.type === 'lq' ? mine.reduce((a, l) => a + l.units, 0) : mine.reduce((a, l) => a + l.boxes, 0);
@@ -482,7 +628,7 @@ const views = {
 };
 
 // ---------- render + routing ----------
-const VIEWS = ['station', 'queue', 'progress', 'eod'];
+const VIEWS = ['station', 'floor', 'queue', 'progress', 'eod'];
 const cur = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'station';
 function render() {
   const v = cur();
@@ -544,6 +690,10 @@ document.addEventListener('click', e => {
   if (b.dataset.hold) return act({ action: 'hold', sku: b.dataset.hold, on: !S.holds.includes(b.dataset.hold.toUpperCase()) });
   const a = b.dataset.act;
   if (a === 'switch') { L.who = null; saveLocal(); render(); }
+  if (a === 'packed') act({ action: 'packed', station: b.dataset.station, who: L.who }, 'All packed — nice!');
+  if (a === 'allhands') act({ action: 'allhands', on: !S.allHands }, S.allHands ? 'All hands is off' : 'All hands is on — everyone sees it now');
+  if (a === 'printed') { const key = b.dataset.station; load().then(() => { const c = stationCounts(key, stationsToday());
+    toast(c.today ? `ShipStation still shows ${c.today} waiting. It can take a minute — this step ticks itself when they show up.` : 'Labels printed ✓ next step is up'); }); }
   if (a === 'clear') act({ action: 'clear' }, 'Back to auto order');
   if (a === 'print') { const t = findTask(b.dataset.id); if (t) showLabels(t); }
   if (a === 'close') $('labModal').classList.remove('on');

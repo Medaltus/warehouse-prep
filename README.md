@@ -2,7 +2,9 @@
 
 Medaltus warehouse FBA prep stations for VB Cosmetics / Dazzle Dry.
 
-- **Prep station** (`#station`): staff tap their name and get the next batch for their product type (box count, box size, QA count), print 2x1 labels (box labels + FNSKU stickers) on the Zebra ZP 450, and mark boxes done.
+- **My checklist** (`#station`): each person's list for the day — their station order steps first (print + pull, pack, the 1 PM orders), then FBA prep. Their station's badge shows how many orders are waiting for labels and turns red at 10:30 (no labels yet) or after 1 PM (orders from before 1 PM still unlabeled). Print steps tick themselves when ShipStation shows the labels; packers tap **All packed**.
+- **Ashley · floor** (`#floor`): every station — who's on it, label prints, waiting, for tomorrow, packed, status — plus everyone's current step, stores with no station, and the **All hands on orders** switch.
+- FBA prep on the checklist: staff tap their name and get the next batch for their product type (box count, box size, QA count), print 2x1 labels (box labels + FNSKU stickers) on the Zebra ZP 450, and mark boxes done.
 - **Ashley · queue** (`#queue`): everything left on closed transfer requests, in priority order, slotted into Today / Tomorrow / later by daily capacity. Move up/down, pin, hold.
 - **Progress** (`#progress`): output per person today vs target, and progress per transfer request.
 - **Del · end of day** (`#eod`): today's finished boxes for Amazon's inbound upload file (copy or CSV).
@@ -18,9 +20,11 @@ Same sources as the VB Cosmetics dashboard (Medaltus/VB-Cosmetics-Dashboard):
 | Amazon available + inbound | Latest day in "VB Cosmetics - Products" (Dazzle Dry / Vivian Valenty Skincare tabs) |
 | FNSKUs | `fnsku` tab in "VB Cosmetics - Products" |
 | Names + product type | Master SKU List (Medaltus Product Name, Category) |
+| Who's on which station | Ashley's daily schedule sheet (tab per day `MM-DD-YYYY`; Pull = prints + pulls, Pack = packs, Pro = PRO orders; AM columns before noon, PM after). An empty row = off today. Share it (Viewer) with the writer-3 service account. |
+| Orders waiting / labels printed | ShipStation v1 (counts and times only), cached 60 s. Store → station map in `lib/stations.js` |
 
 This app writes its own tabs in the Transfer Requests sheet (created on first run):
-`prep_log` (every box marked done), `prep_overrides` (pins, holds, moves), `prep_settings` (capacity, targets, `prep_start`, `mk_dims`), `prep_staff` (name, type `mk`/`lq`/`sys`, note, active, labels = `no` hides Print labels for that person), `prep_claims` (who is working on what).
+`prep_log` (every box marked done), `prep_overrides` (pins, holds, moves), `prep_settings` (capacity, targets, `prep_start`, `mk_dims`), `prep_staff` (name, type `mk`/`lq`/`sys`, note, active, labels = `no` hides Print labels for that person), `prep_claims` (who is working on what), `prep_orders` (All packed taps per station).
 
 ## Station flow
 
@@ -46,6 +50,8 @@ Del locks today's list when she pulls the official file (~3:30 PM for the 4 PM U
 | `GOOGLE_WRITER_3_CLIENT_EMAIL` | same as the VB Cosmetics dashboard project |
 | `GOOGLE_WRITER_3_PRIVATE_KEY` | same as the VB Cosmetics dashboard project |
 | `FBA_PREP_PASSCODE` | the station passcode (entered once per iPad/computer) |
+| `SS_API_KEY` | same as the VB Cosmetics dashboard project |
+| `SS_API_SECRET` | same as the VB Cosmetics dashboard project |
 
 No build step and no dependencies. Framework preset: Other.
 

@@ -24,6 +24,10 @@
  *   { action:'shift', name, on, fba_from, leaves_at }  → today's crew (Ashley)
  *   { action:'lock' | 'unlock', day, who }            → Del pulled the official list for that day
  *   { action:'release', claim_id, who }               → stop without finishing; goes back on the list
+ *
+ * Station orders (ShipStation counts are read live; only these taps are saved — tab prep_orders):
+ *   { action:'packed', station, who }  → "All packed" for that station's printed orders
+ *   { action:'allhands', on }          → Ashley's All hands on orders switch (today only)
  */
 const { appendRows, replaceRows, readRows, getSheetsToken } = require('../lib/sheets');
 const crypto = require('crypto');
@@ -167,6 +171,17 @@ module.exports = async (req, res) => {
         const rows = await readRows(TR_SHEET_ID, 'prep_overrides');
         const keepQty = rows.filter(r => r.kind === 'qty').map(r => TABS.prep_overrides.map(h => r[h] ?? ''));
         await replaceRows(TR_SHEET_ID, 'prep_overrides', TABS.prep_overrides, keepQty, tk);
+        return res.status(200).json({ ok: true });
+      }
+      case 'packed': { // station order step: every printed order for this station is packed
+        const st = clean(b.station, 4); if (!st) return res.status(400).json({ error: 'Missing station' });
+        await appendRows(TR_SHEET_ID, 'prep_orders', [[now, nyDay(), st, clean(b.who, 40), 'packed']], tk);
+        return res.status(200).json({ ok: true });
+      }
+      case 'allhands': { // Ashley: everyone helps with orders until she switches it off
+        const cur = Object.fromEntries((await readRows(TR_SHEET_ID, 'prep_settings')).map(r => [r.key, r.value]));
+        cur.all_hands = b.on ? nyDay() : '';
+        await replaceRows(TR_SHEET_ID, 'prep_settings', TABS.prep_settings, Object.entries(cur), tk);
         return res.status(200).json({ ok: true });
       }
       case 'settings': {
