@@ -384,12 +384,13 @@ function stationCounts(key, st) {
   const cut = tsAt('13:00'), now = Date.now();
   const late = batches.filter(b => b.start >= cut).pop();
   const today = late ? W.filter(t => t <= late.end).length : W.length;
-  const packs = (S.packs || []).filter(p => p.station === key).map(p => new Date(p.at).getTime()).sort((a, b) => a - b);
+  const ofKind = k => (S.packs || []).filter(p => p.station === key && (p.kind || 'packed') === k).map(p => new Date(p.at).getTime()).sort((a, b) => a - b);
+  const packs = ofKind('packed'), hands = ofKind('handed');
   const lastB = batches[batches.length - 1], lastPack = packs[packs.length - 1] || 0;
   const pre1 = now >= cut && W.some(t => t < cut && (!late || t > late.end));
   const noLabels = now >= tsAt('10:30') && !batches.length;
   const red = today > 0 && (pre1 || noLabels);
-  return { today, tomorrow: W.length - today, batches, packs, needPack: !!lastB && lastPack < lastB.end, red,
+  return { today, tomorrow: W.length - today, batches, packs, hands, needPack: !!lastB && lastPack < lastB.end, needHand: !!lastB && (hands[hands.length - 1] || 0) < lastB.end, red,
     why: !red ? '' : pre1 ? 'Orders from before 1 PM still need labels' : 'No labels printed yet (10:30)' };
 }
 function orderPlan(name) {
@@ -401,13 +402,19 @@ function orderPlan(name) {
     const iPrint = printers.includes(name);
     const mates = [...s.pull, ...s.pack].filter(x => x !== name);
     badges.push({ s, c });
-    c.batches.forEach(b => done.push({ at: b.end, title: `Printed + pulled ${s.label} orders`, sub: `${hmTxt(b.end)} · ${b.count} order${b.count > 1 ? 's' : ''}` }));
+    c.batches.forEach(b => done.push({ at: b.end, title: `${iPrint ? 'Printed + pulled' : printers.join(' + ') + ' printed + pulled'} ${s.label} orders`, sub: `${hmTxt(b.end)} · ${b.count} order${b.count > 1 ? 's' : ''}` }));
     c.packs.forEach(t => done.push({ at: t, title: `${s.label} orders all packed`, sub: hmTxt(t) }));
     const after1 = Date.now() >= tsAt('13:00') && c.batches.some(b => b.start < tsAt('13:00'));
     const print = c.today > 0 ? (iPrint
       ? { act: 'printed', station: s.key, red: c.red, why: c.why, title: `Print + pull ${after1 ? 'the 1 PM orders' : s.label + ' orders'}`, sub: `${c.today} order${c.today > 1 ? 's' : ''} waiting for labels. Print them in ShipStation — this step ticks itself when they print.`, btn: 'I printed them' }
       : { wait: true, title: `${printers.join(' + ')} print${printers.length > 1 ? '' : 's'} + pull${printers.length > 1 ? '' : 's'} ${s.label} orders`, sub: `${c.today} waiting · you pack them next` }) : null;
-    const pack = c.needPack ? { act: 'packed', station: s.key, title: `Pack ${s.label} orders${mates.length ? ' with ' + mates.join(' + ') : ''}`, sub: 'Tap "All packed" only when every order is in a box.', btn: 'All packed ✓' } : null;
+    // the puller only prints + pulls and hands off when the station has packers; packers (or a puller working alone) pack
+    const handsOff = s.pull.includes(name) && s.pack.length > 0;
+    if (handsOff) c.hands.forEach(t => done.push({ at: t, title: `Gave ${s.label} orders to ${s.pack.join(' + ')}`, sub: hmTxt(t) }));
+    const packMates = mates.filter(x => !s.pull.includes(x));
+    const pack = handsOff
+      ? (c.needHand ? { act: 'handed', station: s.key, title: `Give the printed + pulled ${s.label} orders to ${s.pack.join(' + ')}`, sub: `Tap when ${s.pack.join(' + ')} ${s.pack.length > 1 ? 'have' : 'has'} the orders.`, btn: `Gave them to ${s.pack.join(' + ')} ✓` } : null)
+      : (c.needPack ? { act: 'packed', station: s.key, title: `Pack ${s.label} orders${packMates.length ? ' with ' + packMates.join(' + ') : ''}`, sub: 'Tap "All packed" only when every order is in a box.', btn: 'All packed ✓' } : null);
     (print && print.red && !print.wait ? [print, pack] : [pack, print]).filter(Boolean).forEach(x => todo.push(x));
   });
   done.sort((a, b) => a.at - b.at);
@@ -706,6 +713,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'switch') { L.who = null; saveLocal(); render(); }
   if (a === 'packed') act({ action: 'packed', station: b.dataset.station, who: L.who }, 'All packed — nice!');
+  if (a === 'handed') act({ action: 'packed', kind: 'handed', station: b.dataset.station, who: L.who }, 'Handed off ✓');
   if (a === 'allhands') act({ action: 'allhands', on: !S.allHands }, S.allHands ? 'All hands is off' : 'All hands is on — everyone sees it now');
   if (a === 'printed') { const key = b.dataset.station; load().then(() => { const c = stationCounts(key, stationsToday());
     toast(c.today ? `ShipStation still shows ${c.today} waiting. It can take a minute — this step ticks itself when they show up.` : 'Labels printed ✓ next step is up'); }); }
