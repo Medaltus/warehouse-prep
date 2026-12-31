@@ -348,6 +348,9 @@ const findItem = id => { if (String(id).startsWith('claim:')) { const c = (S.cla
 const normN = s => String(s || '').trim().toLowerCase();
 const halfDay = () => new Date().getHours() < 12 ? 'am' : 'pm';
 const schedOf = name => ((S.schedule && S.schedule.people) || []).find(p => normN(p.name) === normN(name));
+// the pill under someone's name = their FBA PREP/NOTES cell on today's schedule, without the "FBA:" prefix
+const noteOf = name => { const sc = schedOf(name); return sc && sc.note ? sc.note.replace(/^\s*FBA\s*:\s*/i, '').trim() : ''; };
+const notePill = name => { const t = noteOf(name); return t ? `<span class="pill p-blue">${esc(t)}</span>` : ''; };
 const ssOk = () => S.orders && S.orders.connected && !S.orders.error;
 function stationsToday() {
   const h = halfDay(), out = {}, pro = [];
@@ -435,7 +438,7 @@ function currentStep(name) {
 const views = {
   station() {
     if (!L.who || !allPeople().some(p => p.name === L.who)) return `<h1>Who are you?</h1><p class="lead">Tap your name to see today's list.</p>
-      <div class="who">${allPeople().map(p => { const act = activeOf(p.name); const step = currentStep(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b>${p.type ? `<span class="pill ${p.type === 'mk' ? 'p-blue' : p.type === 'lq' ? 'p-red' : 'p-mint'}">${TYPE[p.type]}</span>` : ''}<small>${act ? `Prepping: ${esc(act.name)}` : esc(step !== '—' ? step : p.note)}</small></button>`; }).join('')}</div>`;
+      <div class="who">${allPeople().map(p => { const act = activeOf(p.name); const step = currentStep(p.name); return `<button data-who="${esc(p.name)}"><b>${esc(p.name)}</b>${notePill(p.name)}<small>${act ? `Prepping: ${esc(act.name)}` : esc(step !== '—' && step !== (schedOf(p.name) || {}).note ? step : '')}</small></button>`; }).join('')}</div>`;
     const me = S.STAFF.find(p => p.name === L.who);
     const swBtn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     if (!me) { // on today's schedule for orders only (no FBA prep type)
@@ -450,7 +453,7 @@ const views = {
     const boxesToday = doneToday.reduce((a, l) => a + l.boxes, 0), unitsToday = doneToday.reduce((a, l) => a + l.units, 0);
     const btn = 'border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px';
     const top = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-      <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)} · ${TYPE[me.type]} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}${!activeOf(me.name) && !offCrew ? `<button data-act="clockout" style="${btn}">Done for the day</button> ` : ''}<button data-act="switch" style="${btn}">Switch person</button></span></div>`;
+      <h1>${queue[0] && queue[0].active ? 'In progress' : 'Next up for you'}</h1><span style="color:var(--sub);font-size:14px">${esc(me.name)}${noteOf(me.name) ? ' · ' + esc(noteOf(me.name)) : ''} · ${boxesToday} boxes / ${n(unitsToday)} units today · ${doneToday.length ? `<button data-act="undo" data-id="${esc(doneToday[doneToday.length - 1].task_id)}" style="${btn}">Undo last box</button> ` : ''}${!activeOf(me.name) && !offCrew ? `<button data-act="clockout" style="${btn}">Done for the day</button> ` : ''}<button data-act="switch" style="${btn}">Switch person</button></span></div>`;
     const nextFba = queue[0] && !queue[0].active ? `FBA prep: ${queue[0].mixed && queue[0].mixed.length > 1 ? 'Mixed lacquer box' : queue[0].name} · ${batchTxt(queue[0])}` : queue[0] ? `FBA prep: ${queue[0].name} (in progress)` : '';
     const ck = checklistHtml(me.name, nextFba);
     const banner = ck.html + setBanner(me);
